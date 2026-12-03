@@ -1,6 +1,6 @@
 # HFC-Application — Overview and Roadmap
 
-Dec 3, 2026 · @Nolan Smith · v0.2
+Dec 3, 2026 · @Nolan Smith · v0.3 (paused end of day 3 Dec; see Model Refresh doc "Where we left off")
 
 ## What the app is for
 
@@ -11,7 +11,7 @@ It has two modules that share one registry, one Snowflake tracker and one UI:
 | Module | Covers | Status | Doc |
 |---|---|---|---|
 | **Financial Intake Router** | Inbox → match each file to its L4 model and period → file it → log in the reporting tracker → run the L4 model intake | Plan v0.1 (3 Dec 2026); Phase 0 setup not started | `Financial Intake Router.md` |
-| **Model Refresh** | Snowflake → L3 and L2 Excel models (status board, batch refresh, run log) | v0.1 built 19 Nov 2026; first live test (IVIK) pending | `HFC Model Refresh (HFC-Application).md` |
+| **Model Refresh** | Snowflake → L3 and L2 Excel models (status board, batch refresh, run log) | v0.1 built 19 Nov 2026; live since 3 Dec (BLIN created from template and updated, TB + Legend) | `HFC Model Refresh (HFC-Application).md` |
 
 ## End-to-end flow
 
@@ -41,7 +41,7 @@ The hand-off between the modules is the **reporting tracker**: intake writes sub
 |---|---|---|
 | Registry | `config/models.csv` (L3/L2 workbooks) | One `INTAKE.COMPANY_REGISTRY` in Snowflake: L4 → L3 → L2, L4 model path, L3 model path, L2 group rule, runner, `auto_run`, `auto_refresh`, inbox folder ID. `models.csv` seeds it, then becomes a local cache. |
 | Snowflake identity | `SVC_DBT` via dbt profile (read mart) | Keep `SVC_DBT` for reads; new `SVC_INTAKE` / `INTAKE_WRITER` for `INTAKE` schema writes and tracker `MERGE`. |
-| Logs | Refresh log: local SQLite + `HFC_DATA.ADMIN.MODEL_REFRESH_LOG` (role may not allow) | Refresh runs logged in the `INTAKE` schema alongside `INTAKE_JOB` (one place to see L4 runs and L3/L2 refreshes per period). |
+| Logs | Refresh log: local SQLite only — `SVC_DBT_ROLE` has no access to `HFC_DATA.ADMIN` (confirmed 3 Dec) | Refresh runs logged in the `INTAKE` schema alongside `INTAKE_JOB` (one place to see L4 runs and L3/L2 refreshes per period). |
 | Secrets | dbt profile key | `keyring` (Windows Credential Manager) for Snowflake + Claude keys; Graph certificate in the cert store. Nothing in the repo. |
 | Scheduling | Manual (desktop icon) | Windows Task Scheduler runs `python -m intake.run` every 10 min; refresh jobs run in the same process. Later an always-on VM. Excel automation needs a signed-in Windows session. |
 | UI | Status board, Refresh, Run log, Models, Settings | Add **Inbox** (review queue), **Intake jobs**, **Reporting cycle** (tracker view); Status board gains readiness. |
@@ -65,7 +65,7 @@ sql/intake/         INTAKE schema DDL, grants, tracker MERGE
 
 | Phase | Scope | Exit criteria |
 |---|---|---|
-| **R. Finish Model Refresh v1** (now) | Push latest code; IVIK live test; one "New model" from template; template paths → "NEW L3"/"NEW L2"; large-TB speed check; L2 location/naming | IVIK and one new model refreshed cleanly |
+| **R. Finish Model Refresh v1** (now) | Done 3 Dec: template paths → NEW L3/L2; refresh any L3 by code; BLIN created from template then updated (TB + Legend). Left: IVIK by code; first L2 refresh + L2 location/naming; run-log home; large-TB speed check | IVIK and one L2 refreshed cleanly |
 | **0. Intake setup** (in parallel — IT is the long pole) | Graph + Claude API IT requests; Robert governance sign-off; `SVC_INTAKE` + `INTAKE` schema; seed `COMPANY_REGISTRY` from `models.csv` + L4 list; `MODEL_SIGNATURE` | Smoke tests A2 / B3 pass |
 | 1. Shadow (2–4 wks) | Capture → match → log only; compare with manual filing | High-tier accuracy ≈ 100% for a full close |
 | 2. Filing | Auto file, move/copy, categories, tracker `MERGE` (high tier) | One cycle, no misfiles |

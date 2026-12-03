@@ -16,6 +16,17 @@ The reporting tracker links them: once every L4 under an L3 is in, the L3 (then 
 - **Run log**: who refreshed what, when, through which period, with row counts. Written to Snowflake for the team and to this PC as a fallback.
 - **Safety**: each file is backed up before it's written. A run that fails is never saved. A TB export that returns 0 rows is refused. Files that are open in Excel are skipped.
 
+### Refresh any L3 by code
+
+Refresh page → **Any L3 (by code)**, or from PowerShell:
+
+```powershell
+.venv\Scripts\python scripts\refresh_model.py BLIN --plan   # what will happen
+.venv\Scripts\python scripts\refresh_model.py BLIN          # create-or-update
+```
+
+If the company only has an old v-numbered model (e.g. `BLIN_TBv6.0 (Adjusted TB).xlsm`), the first run creates `BLIN_TB (Adjusted TB).xlsx` from the NEW L3 template and loads the TB and Legend; later runs update it. Old files are never touched.
+
 ## Install (one time)
 
 1. Put this folder somewhere local, e.g. `C:\Users\nsmith\Projects\HFC-Application`. Don't put it in SharePoint or OneDrive.
