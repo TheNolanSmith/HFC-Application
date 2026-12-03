@@ -1,21 +1,52 @@
+import pandas as pd
 import streamlit as st
 
-from core import ui
+from core import config, ui
+from core.discovery import plan_l3
 from core.sources import SqlNotConfigured
 
 ui.header("Refresh models", "Pull the latest TB and Legend exports from Snowflake straight into the workbooks.")
 
+s = ui.settings()
 models = ui.models()
-if not models:
-    st.info("No models registered yet. Add them on the **Models** page.")
-    st.stop()
-
 l3s = [m for m in models if m.level == "L3"]
 l2s = [m for m in models if m.level == "L2"]
 by_id = {m.model_id: m for m in models}
 
-mode = st.radio("Pick models by", ["L2 group", "Hand-pick"], horizontal=True)
+mode = st.radio("Pick models by", ["Any L3 (by code)", "L2 group", "Hand-pick"], horizontal=True,
+                help="Any L3: pick a company code. If it only has an old v-numbered model, a new-template "
+                     "model is created first; after that, runs update the new model.")
 selected = []
+
+if mode == "Any L3 (by code)":
+    try:
+        fresh, _ = ui.freshness()
+    except SqlNotConfigured as e:
+        st.warning(str(e))
+        st.stop()
+    names = dict(zip(fresh["L3_CODE"], fresh.get("L3_NAME", fresh["L3_CODE"])))
+    codes = st.multiselect(
+        "L3 code(s)", sorted(fresh["L3_CODE"].dropna().unique()),
+        format_func=lambda c: f"{c} · {names[c]}" if isinstance(names.get(c), str) and names[c].strip() else c,
+        placeholder="e.g. BLIN",
+    )
+    if codes:
+        root = config.models_root(s)
+        plans = [plan_l3(root, c, s) for c in codes]
+        st.dataframe(pd.DataFrame([{
+            "L3": p.code,
+            "Action": {"update": "Update", "create": "Create new model"}.get(p.action, "Can't run"),
+            "What happens": p.describe(),
+            "Folder": p.folder.name if p.folder else "",
+        } for p in plans]), hide_index=True, width="stretch")
+        runnable = [p.code for p in plans if p.can_run]
+        if st.button(f"Refresh {len(runnable)} L3 model(s)", type="primary", disabled=not runnable):
+            ui.run_refresh([], codes=runnable)
+    st.stop()
+
+if not models:
+    st.info("No models registered yet. Use **Any L3 (by code)**, or add them on the **Models** page.")
+    st.stop()
 
 if mode == "L2 group":
     if not l2s:

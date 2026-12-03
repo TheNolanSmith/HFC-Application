@@ -236,3 +236,117 @@ def test_discovery_and_create_from_template(tmp_path, monkeypatch):
     assert res[0].ok and "New model" in res[0].record.MESSAGE
     out = lw(root / "IVIK_Viking_Plastics/.Models/IVIK_TB (Adjusted TB).xlsx")
     assert out["Legend"]["A2"].value is None and out["Legend"]["H2"].value.startswith("=")
+
+
+def test_versioned_names():
+    from core.discovery import is_versioned
+    assert is_versioned("BLIN_TBv6.0 (Adjusted TB).xlsm")
+    assert is_versioned("BLIN_TBv6.0 (Adjusted TB) - Tim.xlsm")
+    assert is_versioned("XXXX_TBv1.0 (Adjusted TB) OLD L3.xlsm")
+    assert not is_versioned("BLIN_TB (Adjusted TB).xlsx")
+    assert not is_versioned("XXXX_TB (Adjusted TB) NEW L3.xlsx")
+
+
+def test_pick_by_code_create_then_update(tmp_path, monkeypatch):
+    """BLIN case: only old v6.0 models -> first run creates the new model, later runs update it,
+    and a missing new model is recreated. Old files are never touched."""
+    from core import discovery
+    from core.refresh import refresh_l3_codes
+    root = tmp_path / "Company Financials"
+    models_dir = root / "BLIN_Linstol" / ".Models"
+    models_dir.mkdir(parents=True)
+    for n in ("BLIN_TBv6.0 (Adjusted TB).xlsm", "BLIN_TBv6.0 (Adjusted TB) - Tim.xlsm"):
+        (models_dir / n).write_bytes(b"old")
+    tdir = tmp_path / "Model Templates"
+    demo._make_workbook(tdir / "XXXX_TB (Adjusted TB) NEW L3.xlsx", "L3")
+
+    settings = config.load_settings(tmp_path / "none.yaml")
+    settings.update(demo_mode=True)
+    # stale pre-rename name on purpose: the NEW L3 file in the same folder is found instead
+    settings["paths"].update(l3_template=str(tdir / "XXXX_TB (Adjusted TB) NEWNEW.xlsx"),
+                             backups_dir=str(tmp_path / "bk"))
+    monkeypatch.setattr("core.refresh.models_root", lambda s: root)
+    reg = tmp_path / "models.csv"
+
+    plan = discovery.plan_l3(root, "blin", settings)
+    assert plan.action == "create" and plan.name == "Linstol"
+    assert plan.target.name == "BLIN_TB (Adjusted TB).xlsx" and len(plan.old_files) == 2
+
+    fresh = pd.DataFrame({"L3_CODE": ["BLIN"], "L3_NAME": ["Linstol"], "LATEST_PERIOD": [date(2026, 10, 31)],
+                          "LAST_LOADED_AT": pd.NaT, "DATA_HASH": ["h"]})
+    src = DemoSource()
+    src.export = lambda level, section, codes: (
+        pd.DataFrame({"L3_CODE": ["BLIN"] * 3, "PERIOD_END_DATE": [date(2026, 10, 31)] * 3}) if section == "tb" else None)
+    log = refresh_log.RefreshLog(settings, db=tmp_path / "l.db")
+
+    def run():
+        return refresh_l3_codes(["BLIN"], settings, src, log, fresh=fresh, log=lambda x: None,
+                                registered=registry.load_models(reg, active_only=False), registry_path=reg)
+
+    r1 = run()[0]
+    new = models_dir / "BLIN_TB (Adjusted TB).xlsx"
+    assert r1.ok and "New model" in r1.record.MESSAGE and new.exists()
+    assert (models_dir / "BLIN_TBv6.0 (Adjusted TB).xlsm").read_bytes() == b"old"
+    rows = registry.load_frame(reg)
+    assert rows.loc[0, "model_id"] == "L3_BLIN" and rows.loc[0, "file_path"].endswith("BLIN_TB (Adjusted TB).xlsx")
+    assert load_workbook(new)["TB"]["A4"].value == "BLIN"
+
+    assert discovery.plan_l3(root, "BLIN", settings).action == "update"
+    r2 = run()[0]
+    assert r2.ok and "New model" not in r2.record.MESSAGE
+    assert list((tmp_path / "bk" / "L3_BLIN").glob("*BLIN_TB (Adjusted TB).xlsx"))
+    assert len(registry.load_frame(reg)) == 1
+
+    new.unlink()
+    r3 = run()[0]
+    assert r3.ok and "New model" in r3.record.MESSAGE and new.exists()
+
+
+def test_refuses_versioned_target(tmp_path):
+    f = tmp_path / "BLIN_TBv6.0 (Adjusted TB).xlsm"
+    f.write_bytes(b"old")
+    settings = config.load_settings(tmp_path / "none.yaml")
+    settings.update(demo_mode=True)
+    res = refresh_models([Model("L3_BLIN", "L3", "Linstol", "BLIN", str(f))], settings, DemoSource(),
+                         refresh_log.RefreshLog(settings, db=tmp_path / "l.db"), log=lambda m: None)
+    assert not res[0].ok and "old-style" in res[0].record.MESSAGE and f.read_bytes() == b"old"
+
+
+def test_legend_sql_is_on_and_rendered():
+    from core.sources import SnowflakeSource
+    for level in ("L3", "L2"):
+        assert read_sql(f"{level}_legend") is not None
+        seen = {}
+        src = SnowflakeSource({})
+        src.query = lambda sql, params=None: seen.setdefault("sql", sql) and pd.DataFrame()
+        src.export(level, "legend", ["BLIN"])
+        assert "L3 IN ('BLIN')" in seen["sql"] and "%(" not in seen["sql"]
+
+
+def test_legend_written_with_formulas_and_empty_export_keeps_it(tmp_path):
+    f = tmp_path / "BLIN_TB (Adjusted TB).xlsx"
+    demo._make_workbook(f, "L3")
+    settings = config.load_settings(tmp_path / "none.yaml")
+    settings.update(demo_mode=True)
+    settings["paths"]["backups_dir"] = str(tmp_path / "bk")
+    m = Model("L3_BLIN", "L3", "Linstol", "BLIN", str(f))
+    tb = pd.DataFrame({"DATE": [date(2026, 11, 30)], "L3": ["BLIN"], "L4": ["LI"]})
+    legend = pd.DataFrame({
+        "INDUSTRY_NAME": ["SVC", "SVC"], "GEOGRAPHY": ["MO", "MO"], "L3_COMPANY": ["Linstol"] * 2,
+        "L4_COMPANY": ["Linstol", "Matrix"], "L3": ["BLIN"] * 2, "L4": ["LI", "MX"],
+        "Financial Start": ["=MINIFS(TB!$A:$A,TB!$C:$C,F2)", "=MINIFS(TB!$A:$A,TB!$C:$C,F3)"],
+        "Financial End": ["=MAXIFS(TB!$A:$A,TB!$C:$C,F2)", "=MAXIFS(TB!$A:$A,TB!$C:$C,F3)"],
+        "PURCHASE_DATE": [date(2024, 5, 1), None]})
+    src = DemoSource()
+    src.export = lambda level, section, codes: tb if section == "tb" else legend
+    log = refresh_log.RefreshLog(settings, db=tmp_path / "l.db")
+    r = refresh_models([m], settings, src, log, log=lambda x: None)[0]
+    assert r.ok and r.record.LEGEND_ROWS == 2
+    ws = load_workbook(f)["Legend"]
+    assert ws["D3"].value == "Matrix" and ws["G3"].value == "=MINIFS(TB!$A:$A,TB!$C:$C,F3)"
+
+    src.export = lambda level, section, codes: tb if section == "tb" else legend.iloc[0:0]
+    msgs = []
+    r = refresh_models([m], settings, src, log, log=msgs.append)[0]
+    assert r.ok and any("Legend export returned 0 rows" in x for x in msgs)
+    assert load_workbook(f)["Legend"]["D3"].value == "Matrix"

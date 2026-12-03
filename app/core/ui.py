@@ -10,7 +10,7 @@ import pandas as pd
 import streamlit as st
 
 from . import config, demo, registry
-from .refresh import refresh_models
+from .refresh import refresh_l3_codes, refresh_models
 from .refresh_log import RefreshLog
 from .sources import DemoSource, SnowflakeSource
 
@@ -122,7 +122,11 @@ def sidebar() -> None:
 
 
 # --------------------------------------------------------------------------- runner
-def run_refresh(selected: list[registry.Model]) -> None:
+def run_refresh(selected: list[registry.Model], codes: list[str] | None = None) -> None:
+    """Refresh registered models, or (codes=...) any L3s by code - creating new-template models as needed
+    and adding them to the registry after a successful run."""
+    if codes:
+        selected = [registry.Model(f"L3_{c}", "L3", c, c, "") for c in codes]  # count / progress only
     if not selected:
         st.warning("Nothing selected.")
         return
@@ -144,7 +148,12 @@ def run_refresh(selected: list[registry.Model]) -> None:
 
         try:
             fresh, _ = freshness()
-            results = refresh_models(selected, s, source(), refresh_log(), fresh=fresh, log=log, on_done=on_done)
+            if codes:
+                results = refresh_l3_codes(codes, s, source(), refresh_log(), fresh=fresh, log=log, on_done=on_done,
+                                           registered=models(active_only=False),
+                                           registry_path=registry.registry_file(s))
+            else:
+                results = refresh_models(selected, s, source(), refresh_log(), fresh=fresh, log=log, on_done=on_done)
         except Exception as e:
             box.update(label=f"Refresh stopped: {e}", state="error")
             st.exception(e)

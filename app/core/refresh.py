@@ -11,10 +11,10 @@ from typing import Callable
 import pandas as pd
 
 from .config import SECTIONS, backups_dir, layout_for, models_root
-from .discovery import create_from_template, template_for
+from .discovery import L3Plan, create_from_template, is_versioned, new_model_in, old_versions, plan_l3, template_for
 from .excel_writer import make_writer
 from .refresh_log import RefreshLog, RunRecord, new_id
-from .registry import Model
+from .registry import Model, upsert_model
 
 Log = Callable[[str], None]
 
@@ -83,6 +83,15 @@ def refresh_models(
             )
             created = False
             try:
+                if is_versioned(path.name):
+                    raise ValueError(f"{path.name} is an old-style (versioned) model - the app only writes to "
+                                     f"the new template. Point this model at <CODE>_TB (Adjusted TB).xlsx.")
+                if (m.level == "L3" and not path.exists() and codes
+                        and path.stem.upper() == f"{codes[0]}_TB (ADJUSTED TB)"):
+                    alt = new_model_in(path.parent, codes[0])  # same new-template name saved as .xlsm
+                    if alt:
+                        path = alt
+                        rec.FILE_PATH = str(path)
                 if not path.exists():
                     tmpl = template_for(settings, m.level)
                     if tmpl is None:
@@ -113,11 +122,17 @@ def refresh_models(
                     raise RuntimeError(f"No TB export for {m.level} - check sql/{m.level}_tb.sql")
                 if frames["tb"][1].empty:
                     raise RuntimeError("TB export returned 0 rows - refusing to wipe the model's TB.")
+                if "legend" in frames and frames["legend"][1].empty:
+                    log("Warning: Legend export returned 0 rows - leaving the Legend sheet as it is")
+                    frames.pop("legend")
 
                 if not path.exists():
                     create_from_template(template_for(settings, m.level), path)
                     created = True
                     log(f"Created {path.name} from template")
+                    olds = old_versions(path)
+                    if olds:
+                        log(f"Old-style model(s) left untouched: {', '.join(olds)}")
                 else:
                     b = backup(path, backups_dir(settings), m.model_id, settings.get("paths", {}).get("keep_backups", 5))
                     log(f"Backed up to {b}")
@@ -142,4 +157,67 @@ def refresh_models(
             results.append(res)
             if on_done:
                 on_done(res)
+    return results
+
+
+# --------------------------------------------------------------------------- pick any L3 by code
+def l3_model_for(code: str, settings: dict, registered: list[Model] | None = None) -> tuple[Model, L3Plan]:
+    """A Model for one L3 code, pointed at its new-template file (existing, or to be created).
+
+    Works whether or not the code is in the registry; a registry row keeps its model_id and name,
+    but the file is always the new-template one, never an old v-numbered file.
+    """
+    root = models_root(settings)
+    plan = plan_l3(root, code, settings)
+    reg = next((m for m in registered or [] if m.level == "L3"
+                and [c.upper() for c in m.resolve_codes([])] == [plan.code]), None)
+    if plan.target is None:
+        file_path = f"{plan.code}_TB (Adjusted TB).xlsx"
+    else:
+        try:
+            file_path = str(plan.target.relative_to(root))
+        except ValueError:
+            file_path = str(plan.target)
+    model = Model(
+        model_id=reg.model_id if reg else f"L3_{plan.code}",
+        level="L3",
+        name=reg.name if reg else plan.name,
+        l3_codes=plan.code,
+        file_path=file_path,
+        active=True,
+        notes=reg.notes if reg else "",
+    )
+    return model, plan
+
+
+def refresh_l3_codes(
+    codes: list[str],
+    settings: dict,
+    source,
+    refresh_log: RefreshLog,
+    fresh: pd.DataFrame | None = None,
+    log: Log = print,
+    on_done: Callable[[Result], None] | None = None,
+    registered: list[Model] | None = None,
+    registry_path: Path | None = None,
+) -> list[Result]:
+    """Refresh L3 models chosen by code. First run creates the new-template model from the template;
+    later runs update it. Each success is added to / updated in the registry so the Status board sees it."""
+    models = []
+    for c in codes:
+        m, plan = l3_model_for(c, settings, registered)
+        log(f"{plan.code}: {plan.describe()}")
+        models.append(m)
+    results = refresh_models(models, settings, source, refresh_log, fresh=fresh, log=log, on_done=on_done)
+    if registry_path is not None:
+        root = models_root(settings)
+        for r in results:
+            if r.ok:
+                fp = Path(r.record.FILE_PATH)
+                try:
+                    fp = fp.relative_to(root)
+                except ValueError:
+                    pass
+                upsert_model(Model(r.model.model_id, "L3", r.model.name, r.model.l3_codes, str(fp),
+                                   True, r.model.notes), registry_path)
     return results

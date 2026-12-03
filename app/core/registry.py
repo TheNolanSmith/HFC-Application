@@ -115,3 +115,19 @@ def load_models(path: Path = REGISTRY_FILE, active_only: bool = True) -> list[Mo
 def registry_file(settings: dict) -> Path:
     """Demo mode keeps its own registry so it never touches the real one."""
     return DEMO_REGISTRY_FILE if settings.get("demo_mode") else REGISTRY_FILE
+
+
+def upsert_model(model: Model, path: Path = REGISTRY_FILE) -> None:
+    """Add a model, or update the row with the same model_id (keeps existing notes if none given)."""
+    df = load_frame(path)
+    row = {"model_id": model.model_id, "level": model.level, "name": model.name, "l3_codes": model.l3_codes,
+           "file_path": model.file_path, "active": bool(model.active), "notes": model.notes}
+    mask = df["model_id"].astype(str).str.strip() == model.model_id
+    if mask.any():
+        for k, v in row.items():
+            if k == "notes" and not v:
+                continue
+            df.loc[mask, k] = v
+    else:
+        df = pd.concat([df, pd.DataFrame([row])], ignore_index=True)
+    save_frame(df, path)

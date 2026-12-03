@@ -1,0 +1,327 @@
+# HFC Model Refresh (HFC-Application)
+
+Nov 19, 2026 · updated Dec 3, 2026 · @Nolan Smith
+
+**Module 2 of HFC-Application.** Module 1, the Financial Intake Router,
+takes monthly financials from the inbox through the L4 models and the
+reporting tracker; this module is the last step, bringing the L3 and L2
+models current. End-to-end flow and combined roadmap:
+`HFC-Application Overview.md`.
+
+## Overview
+
+HFC Model Refresh is the part of the local desktop app (Streamlit,
+launched from a desktop icon) that checks Snowflake for new trial
+balance data and writes it straight into the L3 and L2 Excel models.
+The aim is fewer touch points: no manual export, copy or paste.
+
+## How it fits the intake flow
+
+- **Trigger today:** Nolan opens the Status board and refreshes what is
+  flagged New period / Updated data.
+- **Trigger later (phase 5):** the reporting tracker and `INTAKE_JOB`
+  say when every expected L4 under an L3 is in and run; the Status board
+  shows *Waiting on L4s (n of m)* or *Ready*, and ready L3s (then their
+  L2s) refresh automatically where `auto_refresh` is on. The data-hash
+  check stays the final gate, so a model never refreshes before its data
+  is in the mart.
+- **Headless:** `app/core/refresh.py` stays free of Streamlit imports so
+  the intake scheduler (`intake/jobs.py`) can call it.
+- **Registry:** `config/models.csv` seeds the shared Snowflake
+  `INTAKE.COMPANY_REGISTRY` (L4 → L3 → L2, model paths, `auto_refresh`)
+  and then becomes a local cache.
+- **Run log:** proposed to move to `INTAKE.REFRESH_JOB` (written by
+  `SVC_INTAKE`), which also settles the open question of whether
+  `SVC_DBT_ROLE` can create `HFC_DATA.ADMIN.MODEL_REFRESH_LOG`.
+
+Status: v0.1 built and pushed on 19 Nov 2026. It connects to Snowflake
+as SVC_DBT through the dbt profile, and the L3 and L2 TB export SQL is
+wired in. It has not written to a real model yet; the first live test is
+IVIK.
+
+What it does:
+
+- **Status board:** every registered model, flagged when Snowflake has a
+  newer month or changed data since its last refresh.
+
+- **Refresh:** pulls the TB export and writes it into the workbook
+  through real Excel, so pivots, charts and links survive. Single model,
+  hand-picked set, or an L2 group (its L3s first, then the L2).
+
+- **Run log:** who refreshed what, when, through which month and how
+  many rows.
+
+- **Safety:** backup before every write, no save on failure, refuses an
+  empty TB export, skips files open in Excel.
+
+## Refresh any L3 by code (3 Dec 2026)
+
+Pick a company code; no registry row needed. Works the same from the
+Refresh page (**Any L3 (by code)**) and from PowerShell:
+
+```
+.venv\Scripts\python scripts\refresh_model.py BLIN --plan   # show what will happen
+.venv\Scripts\python scripts\refresh_model.py BLIN          # run it
+```
+
+- **Old style vs new:** a name with a version (`_TBv6.0`, `_TBv1.0 ... - Tim`)
+  is an old-style model and is never written. The new template has no
+  version: `<CODE>_TB (Adjusted TB).xlsx` (`.xlsm` also accepted).
+- **First run** (only old-style files present): copies
+  `XXXX_TB (Adjusted TB) NEW L3.xlsx` to `.Models\<CODE>_TB (Adjusted TB).xlsx`,
+  clears the Legend sample rows, loads the TB, and adds `L3_<CODE>` to
+  `config/models.csv` so the Status board tracks it.
+- **Later runs:** back up and update the new model. If it goes missing,
+  the next run recreates it from the template.
+- **Guards:** a registry row pointing at an old-style file fails with a
+  clear message; a failed first run deletes the half-built copy.
+- **Template paths:** settings now point at the renamed `NEW L3` / `NEW L2`
+  files, and if a configured template is renamed again, the app finds
+  the `* NEW L3` / `* NEW L2` file in the same folder.
+
+## Where things live
+
+| What                                           | Where                                                                                                                                   |
+|------------------------------------------------|-----------------------------------------------------------------------------------------------------------------------------------------|
+| GitHub repo                                    | [TheNolanSmith/HFC-Application](https://github.com/TheNolanSmith/HFC-Application), branch main                                          |
+| Local clone                                    | C:\Users\nsmith\Documents\HFC-Application                                                                                               |
+| Desktop shortcut                               | OneDrive - DHR Global\Desktop\HFC Model Refresh.lnk (runs .venv pythonw + launcher.py)                                                  |
+| App URL                                        | http://localhost:8517 (local only)                                                                                                      |
+| Settings (git-ignored)                         | config\settings.yaml                                                                                                                    |
+| Model registry                                 | config\models.csv                                                                                                                       |
+| Export SQL                                     | sql\\ folder                                                                                                                            |
+| Local log, demo files, app.log, schema catalog | data\\ (git-ignored)                                                                                                                    |
+| Backups before each write                      | ~\HFC-Application\backups, last 5 per model                                                                                             |
+| L3 models root                                 | C:\Users\nsmith\DHR Global\Global CF - Documents\Company Financials                                                                     |
+| L3 template                                    | ...\General\Cleaning Files\Model Templates\XXXX_TB (Adjusted TB) NEW L3.xlsx (was NEWNEW; renamed 20 Nov 2026)                          |
+| L2 template                                    | ...\Model Templates\HFC_Model - (insert group name) NEW L2.xlsx                                                                         |
+| Template reference notes                       | ...\Model Templates\Model Templates.md                                                                                                  |
+| Manual Legend queries                          | ...\Model Templates\Legend queries.sql (L3 by code, L2 by first letter, L2 by list; run by hand, not in the app)                         |
+| Snowflake source                               | HFC_DATA.MARTS.MART_ACCOUNT_ACTUALS_DETAILS                                                                                             |
+| Snowflake login                                | dbt profile hfc_dbt (~.dbt\profiles.yml): account rlfbgfu-ht68445, user SVC_DBT, role SVC_DBT_ROLE, warehouse HFC_WH_DBT, key-pair auth |
+
+## Architecture
+
+Refresh flow: Snowflake (freshness.sql reads MART_ACCOUNT_ACTUALS_DETAILS for latest period + data hash; L3_tb.sql / L2_tb.sql pull TB rows) -> App on Nolan's PC (Status board compares with the last refresh; refresh.py runs L3s first, then L2s; Run log to SQLite + Snowflake table) -> SharePoint .Models (backup or copy NEWNEW template; Excel via xlwings writes TB, refreshes, saves; new-template model CODE_TB (Adjusted TB)).
+
+refresh flow · Snowflake → app → SharePoint model
+
+The Status board compares each L3's latest period and data hash with its
+last successful refresh. A refresh then pulls the TB export, backs up
+the model (or copies the template), and writes it through hidden Excel.
+
+| File                     | Role                                                                                            |
+|--------------------------|-------------------------------------------------------------------------------------------------|
+| launcher.py              | Desktop-icon entry; starts Streamlit on port 8517 if not running, opens the browser             |
+| install.ps1              | Creates .venv, installs requirements, copies settings and registry, makes the desktop shortcut  |
+| app/Home.py              | Streamlit entry; st.navigation over app/views                                                   |
+| app/core/config.py       | Settings (example YAML merged under settings.yaml), SheetLayout                                 |
+| app/core/sources.py      | SnowflakeSource (dbt profile auth, freshness, export, catalog) and DemoSource                   |
+| app/core/registry.py     | config/models.csv; prefix: and list rules for L2 codes                                          |
+| app/core/discovery.py    | Finds company folders and new-template targets; creates models from template                    |
+| app/core/refresh.py      | Orchestration: backup or template copy, export, write, log; L3s before L2s, one Excel per batch |
+| app/core/excel_writer.py | XlwingsWriter (real runs, COM init per thread) and OpenpyxlWriter (demo/tests)                  |
+| app/core/refresh_log.py  | Local SQLite log always; Snowflake log when configured; never breaks a refresh                  |
+| app/core/status.py       | Status rules and the board                                                                      |
+| app/views/\*.py          | Status board, Refresh, Run log, Models, Settings pages                                          |
+| scripts/refresh_model.py | PowerShell runner: refresh L3s by code (create-or-update), --plan for a dry run                 |
+| tests/test_core.py       | 19 tests, run with python -m pytest tests                                                       |
+
+## Snowflake connection and SQL
+
+The app signs in with authenticator dbt_profile: at connect time it
+reads account, user, key file and passphrase from the hfc_dbt profile,
+so no secret is stored in the app. Role, warehouse, database and schema
+in settings override the profile when filled. Test connection returns
+"Connected as SVC_DBT · role SVC_DBT_ROLE · warehouse HFC_WH_DBT".
+
+| File                         | Returns                                                                    | Notes                                                                                                                                      |
+|------------------------------|----------------------------------------------------------------------------|--------------------------------------------------------------------------------------------------------------------------------------------|
+| freshness.sql                | One row per L3: L3_CODE, L3_NAME, LATEST_PERIOD, LAST_LOADED_AT, DATA_HASH | DATA_HASH = HASH_AGG of the exported columns over the same 3-year window, so any change flags the model. The mart has no loaded-at column. |
+| L3_tb.sql                    | 17 columns, DATE to ACQUISITION_DETAIL                                     | Nolan's L3 export; WHERE L3 IN %(l3_codes)s; YTD + 3 prior years; zero rows dropped; amounts × -1                                          |
+| L2_tb.sql                    | 15 columns, no portco account columns, amounts summed                      | Nolan's L2 export; one query covers prefix and list groups                                                                                 |
+| L3_legend.sql, L2_legend.sql | L3: 9 columns A:I; L2: 11 columns A:K                                      | On since 3 Dec 2026: the manual Legend queries, filtered WHERE L3 IN %(l3_codes)s. Financial Start/End arrive as formula text (rows from 2). An empty result leaves the sheet as it is. |
+| refresh_log_table.sql        | Team log table HFC_DATA.ADMIN.MODEL_REFRESH_LOG                            | Created on first log write if the role allows                                                                                              |
+
+The app renders %(l3_codes)s as a quoted IN list itself, with codes
+limited to letters, digits, \_ and -. It does not use driver binding,
+because snowflake-connector 3.x and 5.x expand lists differently. A
+\<\<placeholder\>\> left in any SQL file stops that step with a clear
+message. Neither the cloud workspace nor the computer's sandbox can
+reach Snowflake; only the app on Nolan's PC can.
+
+### Legend queries (20 Nov 2026; in the app since 3 Dec 2026)
+
+The app now runs these on every refresh (sql/L3_legend.sql,
+sql/L2_legend.sql). The hand-run copies in Queries\Legend queries.sql
+stay as a fallback (paste at Legend!A2). Source is
+MART_ENTITY_COMPANY_DETAILS (no separate Legend mart needed for now),
+every L4 on file for the code(s) including inactive/sold ones.
+GEOGRAPHY = COMPANY_LOCATION; PURCHASE_DATE = DATE_PURCHASED; L2
+Purchase Basis = MART_CLOSING_PURCHASE_INFO.TTM_EBITDA_BASIS on the
+first L4 of each acquisition only (provisional); EBITDA Forecast blank.
+Financial Start/End come out as MINIFS/MAXIFS formula text (L2 also
+matches on L3 because L4 codes repeat across companies). Full column
+mapping is in Model Templates.md, section Legend export queries.
+
+## Model discovery, templates and workbook layout
+
+The app always writes to the new-template file, \<CODE\>\_TB (Adjusted
+TB).xlsx in the company's .Models folder. If that file doesn't exist
+yet, the refresh copies the NEWNEW template there first.
+
+- **Path convention:** Company Financials\<CODE\>\_\<Company
+  name\>.Models\<CODE\>\_TB (Adjusted TB).xlsx. Old-template files such
+  as IVIK_TBv6.0 (Adjusted TB).xlsm are ignored.
+
+- **Company folder match:** the folder name starts with the code
+  followed by \_, space or -. 116 folders exist; only IVIK and RKFL had
+  a new-version model on 19 Nov 2026.
+
+- **Sync on the Models page:** Scan Snowflake + SharePoint lists every
+  L3 code in Snowflake with its folder, target file and old versions.
+  Add puts them in the registry; codes with no data in the last 6 months
+  go in switched off.
+
+- **New model from template:** the copy's Legend sample rows (Texas
+  Bragg) are cleared, typed values only, so the Financial Start/End
+  formulas stay. If the refresh fails, the half-built copy is deleted.
+
+- **L2 models:** the registry takes l3_codes as prefix:T (a vertical) or
+  a list (MFMF, MFHE, ...). Location and naming are not decided yet.
+
+| Sheet         | Layout                                                                                                                                                           |
+|---------------|------------------------------------------------------------------------------------------------------------------------------------------------------------------|
+| L3 TB         | Headers row 1, data A:Q (17 columns) from row 2, no formula columns                                                                                              |
+| L2 TB         | Headers row 1, data A:O (15 columns) from row 2                                                                                                                  |
+| L3 Legend     | 9 columns A:I: INDUSTRY_NAME, GEOGRAPHY, L3_COMPANY, L4_COMPANY, L3, L4, Financial Start (G, formula), Financial End (H, formula), PURCHASE_DATE                  |
+| L2 Legend     | 11 columns A:K: the L3's nine plus Purchase Basis (J) and EBITDA Forecast (K), added 20 Nov 2026                                                                 |
+| Report sheets | Read only the pivots (one cache on the TB, refresh on open); RefreshAll after the write updates everything                                                       |
+
+Writes go through xlwings (a hidden, private Excel). The order: manual
+calculation, clear the old data block across the full header width,
+write in 50k-row chunks, optional Excel Table resize, RefreshAll,
+recalculate, save. openpyxl is used only for demo mode and tests,
+because saving real models with it damages pivots, charts and external
+links.
+
+## App pages and statuses
+
+| Page           | What it does                                                                                                                                                                                     |
+|----------------|--------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------|
+| Status board   | Metrics (need refresh, current, problems, latest period); one row per model; models needing a refresh are pre-ticked; refresh in one click. Snowflake result cached 5 min; Check now re-queries. |
+| Refresh models | Pick an L2 group (its registered L3s + the L2) or hand-pick; shows run order; live log and results table                                                                                         |
+| Run log        | Filter by model, status, user; CSV download. Reads the Snowflake log if reachable, else the local SQLite log.                                                                                    |
+| Models         | Edit the registry in place; Sync L3 models from Snowflake + SharePoint; scan a folder for workbooks                                                                                              |
+| Settings       | Demo toggle, Snowflake sign-in (dbt profile default), paths and templates, layouts YAML, Test connection, Export schema catalog, SQL file readiness                                              |
+
+| Status          | Meaning                                                                            |
+|-----------------|------------------------------------------------------------------------------------|
+| Missing file    | No workbook at the path and no template to create one                              |
+| New model       | No new-template workbook yet; the refresh creates it from the template             |
+| No data         | None of the model's L3 codes are in the freshness query                            |
+| Never refreshed | No successful run in the log                                                       |
+| New period      | Snowflake has a later month than the model was refreshed through                   |
+| Updated data    | Same month, but the data fingerprint changed (restatement, late JE, remap, reload) |
+| Current         | Nothing new since the last refresh                                                 |
+
+The sidebar shows DEMO MODE or SNOWFLAKE, the version, and Quit app,
+which stops the background server. After a code change, Quit and reopen
+from the icon; the server keeps old code loaded until restarted.
+
+## Decisions and working rules
+
+Decisions made:
+
+- Local Streamlit app on Nolan's PC (not Streamlit in Snowflake),
+  because it must open and write SharePoint-synced Excel files.
+
+- v1 scope: status board, push TB exports into models, batch refresh,
+  refresh log.
+
+- Reuse the SVC_DBT key pair through the dbt profile rather than
+  personal SSO.
+
+- Always load into the new-template L3; create it from NEWNEW when
+  missing. Never write to old v-numbered files.
+
+- Detect changes with a data hash, because the mart has no loaded-at
+  timestamp.
+
+- Keep the calendar-start 3-year window (YTD + 3 prior years = 48
+  months), as in Model Templates.md.
+
+- Legend: loaded by the app from MART_ENTITY_COMPANY_DETAILS (3 Dec);
+  all L4s per L3 so past entities show; Financial Start/End stay live
+  formulas.
+
+Working rules for Claude on this repo:
+
+- Never run git through the device bridge, not even git status: it
+  leaves .git\index.lock behind. Write files, then give Nolan the
+  PowerShell commands.
+
+- Deletes are blocked on the bridge; to switch a SQL step off, leave its
+  file comment-only.
+
+- Read CLAUDE.md in the repo and Model Templates.md in the templates
+  folder before changing anything.
+
+- Never save real models with openpyxl; never change workbook headers or
+  formats, only the data block.
+
+- No heavy formulas on the TB; large TBs (200k+ rows) freeze Excel.
+
+- On Windows, pytest isn't on PATH: use .venv\Scripts\python -m pytest
+  tests (19 tests passing). LF to CRLF warnings on commit are normal.
+
+- Restart the app after code changes (Quit app, then the desktop icon).
+
+## Open items and next steps
+
+- [ ] Commit and push the latest changes (auto-discovery, create from
+  template)
+
+- [ ] Restart the app, sync L3 models on the Models page, and refresh
+  IVIK alone as the first live test; check the TB and Spread
+
+- [ ] Test one New model company (created from the template) before
+  running a batch
+
+- [x] BLIN created from the template by code and TB loaded (3 Dec,
+  29,571 rows through 2026-11-30)
+
+- [ ] Rerun BLIN to load the Legend (now on in the app); check G:H
+  formulas and PURCHASE_DATE
+
+- [ ] Confirm Purchase Basis field (TTM_EBITDA_BASIS for now) and find a
+  source for EBITDA Forecast
+
+- [x] App template paths updated to "NEW L3" / "NEW L2" (3 Dec)
+
+- [ ] First live run: BLIN by code (creates the new model), then rerun
+  (updates it); check TB, Spread and pivots
+
+- [ ] Decide where L2 models live and their file naming
+  (T_Transportation_Vertical has no .Models folder yet)
+
+- [ ] Confirm whether SVC_DBT_ROLE can create
+  HFC_DATA.ADMIN.MODEL_REFRESH_LOG; until then the log is on this PC
+  only
+
+- [ ] Check speed on a large TB (200k+ rows); lower chunk_rows in
+  settings if Excel struggles
+
+- [ ] Later: move the model registry into Snowflake so the team shares
+  one list — now planned as the shared `INTAKE.COMPANY_REGISTRY` (see
+  Financial Intake Router §11)
+
+- [ ] Intake phase 5: add *Waiting on L4s* / *Ready* statuses from the
+  tracker, `auto_refresh` per model, refresh results in the daily digest
+
+- [ ] Find out how L4 model output reaches MART_ACCOUNT_ACTUALS_DETAILS
+  (scheduled dbt vs triggered load); it sets how soon a refresh can
+  follow an intake
+
+- [ ] Later: hidden in-workbook mapping sheet from the export (planned
+  in Model Templates.md)

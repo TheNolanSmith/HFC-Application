@@ -14,7 +14,7 @@ WITH win AS (
 )
 SELECT
     w.L3                        AS L3_CODE,
-    NULL::VARCHAR               AS L3_NAME,
+    MAX(n.COMPANY_NAME)         AS L3_NAME,
     w.LATEST_PERIOD,
     NULL::TIMESTAMP_NTZ         AS LAST_LOADED_AT,
     HASH_AGG(
@@ -30,5 +30,11 @@ FROM win w
 JOIN HFC_DATA.MARTS.MART_ACCOUNT_ACTUALS_DETAILS d
   ON d.L3 = w.L3
  AND d.DATE >= w.START_DATE
+LEFT JOIN (
+    SELECT L3, MAX(COMPANY_NAME) AS COMPANY_NAME      -- display name only; not in the hash
+    FROM HFC_DATA.MARTS.MART_ENTITY_COMPANY_DETAILS
+    GROUP BY L3
+) n
+  ON n.L3 = w.L3
 GROUP BY w.L3, w.LATEST_PERIOD
 ORDER BY w.L3

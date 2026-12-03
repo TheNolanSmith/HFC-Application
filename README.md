@@ -1,6 +1,15 @@
-# HFC Model Refresh
+# HFC-Application
 
-Desktop app for coordinating L3 / L2 model updates from Snowflake.
+Local desktop app that carries monthly portfolio financials from the inbox to current L3 / L2 models, with as few touch points as possible. Two modules:
+
+| Module | What it does | Status |
+|---|---|---|
+| **Financial Intake Router** (`intake/`) | Watches `hf-financials@`, matches each file to its L4 model and period, files it, updates the Snowflake reporting tracker, runs the L4 model intake, sends a daily digest. Uncertain items go to the Inbox review queue. | Planned — see `Claude outputs/Financial Intake Router.md` |
+| **Model Refresh** (`app/`) | Writes Snowflake TB exports into the L3 / L2 Excel models. | v0.1 — described below |
+
+The reporting tracker links them: once every L4 under an L3 is in, the L3 (then its L2) is ready to refresh. Full flow and roadmap: `Claude outputs/HFC-Application Overview.md`.
+
+## Model Refresh
 
 - **Status board**: every registered model, flagged when Snowflake has a newer period or changed data since its last refresh.
 - **Refresh**: pulls the TB (and Legend) export and writes it straight into the workbook. Pick models one at a time, by hand, or as an L2 group (its L3s, then the L2).
@@ -18,7 +27,7 @@ Desktop app for coordinating L3 / L2 model updates from Snowflake.
 
 ## Go live
 
-1. **Settings page**: enter the Snowflake account, user, role and warehouse. SSO is the default sign-in. Set **Models root** to your synced SharePoint folder. Click **Save**, then **Test connection**.
+1. **Settings page**: Snowflake sign-in defaults to the `hfc_dbt` dbt profile (key pair, `SVC_DBT`); role, warehouse, database and schema here override it. Set **Models root** to your synced SharePoint folder. Click **Save**, then **Test connection**.
 2. **`sql/` folder**: paste your real queries over the `<<placeholders>>`:
    | File | What it returns |
    |---|---|
