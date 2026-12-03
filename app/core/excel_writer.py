@@ -184,6 +184,14 @@ class XlwingsWriter:
         for i in range(0, n, self.chunk_rows):
             sh.range((first + i, start)).value = rows[i : i + self.chunk_rows]
 
+        # 2b. number formats: copy each column's first-data-row format down (templates only format their
+        #     sample rows, e.g. Legend dates on rows 2-9). Number format only; fills/borders untouched.
+        if n > 1:
+            for c in range(start, start + ncols):
+                nf = sh.range((first, c)).number_format
+                if nf and nf != "General":
+                    sh.range((first, c), (first + n - 1, c)).number_format = nf
+
         # 3. formula columns: first data row is the template; FillDown to the new last row
         if fcols:
             a, b = fcols
@@ -254,6 +262,11 @@ class OpenpyxlWriter:
         for i, row in enumerate(to_rows(df)):
             for j, v in enumerate(row):
                 ws.cell(first + i, start + j).value = v
+        for j in range(ncols):
+            nf = ws.cell(first, start + j).number_format
+            if n > 1 and nf and nf != "General":
+                for r in range(first + 1, first + n):
+                    ws.cell(r, start + j).number_format = nf
 
         if fcols:
             a, b = fcols
