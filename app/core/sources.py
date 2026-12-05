@@ -17,6 +17,18 @@ import pandas as pd
 from .config import SQL_DIR
 
 PLACEHOLDER = re.compile(r"<<.+?>>")
+KEYRING_SERVICE = "HFC-Application"   # Credential Manager entry: key passphrase per Snowflake user
+
+
+def keyring_passphrase(user: str | None) -> str | None:
+    """Key passphrase saved by scripts/service_login.py (Windows Credential Manager)."""
+    if not user:
+        return None
+    try:
+        import keyring
+        return keyring.get_password(KEYRING_SERVICE, user)
+    except Exception:
+        return None
 
 
 class SqlNotConfigured(RuntimeError):
@@ -149,7 +161,8 @@ class SnowflakeSource:
                 authenticator="SNOWFLAKE_JWT",
                 private_key_file=os.path.expanduser(c.get("private_key_file") or ""),
             )
-            pwd = c.get("_key_pwd") or os.environ.get("SNOWFLAKE_PRIVATE_KEY_PASSPHRASE")
+            pwd = (c.get("_key_pwd") or os.environ.get("SNOWFLAKE_PRIVATE_KEY_PASSPHRASE")
+                   or keyring_passphrase(c.get("user")))
             if pwd:
                 kw["private_key_file_pwd"] = pwd
         elif auth == "snowflake":

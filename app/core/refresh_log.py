@@ -125,6 +125,12 @@ class RefreshLog:
     def _ensure_table(self):
         if self._table_ready:
             return
+        try:  # already there (normal case): a read-only login only needs INSERT + SELECT on it
+            self.source.query(f"SELECT * FROM {self.table} LIMIT 0")
+            self._table_ready = True
+            return
+        except Exception:
+            pass
         ddl = (SQL_DIR / "refresh_log_table.sql").read_text(encoding="utf-8")
         ddl = "\n".join(l for l in ddl.splitlines() if not l.strip().startswith("--")).format(table=self.table)
         self.source.execute(ddl)
