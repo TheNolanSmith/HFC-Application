@@ -9,3 +9,6 @@ config/settings.yaml
 *.pem
 .env
 ~$*
+
+# Local snapshots of the claude.ai Project docs (the Project is the source of truth)
+Claude outputs/
