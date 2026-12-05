@@ -38,7 +38,7 @@ If the company only has an old v-numbered model (e.g. `BLIN_TBv6.0 (Adjusted TB)
 
 ## Go live
 
-1. **Settings page**: Snowflake sign-in defaults to the `hfc_dbt` dbt profile (key pair, `SVC_DBT`); role, warehouse, database and schema here override it. Set **Models root** to your synced SharePoint folder. Click **Save**, then **Test connection**.
+1. **Snowflake sign-in**: run `python scripts\service_login.py create SVC_MODELS_REFRESH`, run the SQL it copies in Snowsight (ACCOUNTADMIN), then `python scripts\service_login.py activate SVC_MODELS_REFRESH`. **Settings page**: Set **Models root** to your synced SharePoint folder. Click **Save**, then **Test connection**.
 2. **`sql/` folder**: paste your real queries over the `<<placeholders>>`:
    | File | What it returns |
    |---|---|
