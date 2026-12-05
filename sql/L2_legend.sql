@@ -5,6 +5,15 @@
 -- INDUSTRY_NAME is the industry name, not SECTOR_CODE (aligned 5 Dec 2026).
 -- Financial Start / End match on L3 and L4 (L4 codes repeat across companies); rows assume data at row 2.
 -- Purchase Basis shows on the first L4 of each acquisition only, so SUM doesn't double count.
+--
+-- ACQUISITION NUANCE (noted 5 Dec 2026, deferred on purpose):
+--   MART_CLOSING_PURCHASE_INFO has one row per L3 + acquisition number (e.g. IVIK 1, IVIK 2; numbering
+--   starts at 1 and counts up with each later acquisition of that L3). KEY_L3_ACQUISITION carries that
+--   pair. Each L4 joins to the acquisition its own KEY_L3_ACQUISITION points to, and acq_rank shows the
+--   basis on the first L4 of each acquisition. Not handled yet: a full multi-acquisition view (e.g. total
+--   basis per L3 across all its acquisitions, or showing only acquisition 1). Tackle when needed.
+--   Basis field is TTM_EBITDA_BASIS (provisional; still to confirm).
+--
 -- rn is numbered AFTER the join to closing info, so the MINIFS/MAXIFS row references always match
 -- the row they sit on, even if the closing mart ever returns two rows for one acquisition.
 WITH ent AS (

@@ -1,6 +1,6 @@
 # HFC Model Refresh (HFC-Application)
 
-Nov 19, 2026 · updated Dec 3, 2026 (end of day) · @Nolan Smith
+Nov 19, 2026 · updated Dec 5, 2026 · @Nolan Smith
 
 **Module 2 of HFC-Application.** Module 1, the Financial Intake Router,
 takes monthly financials from the inbox through the L4 models and the
@@ -8,7 +8,21 @@ reporting tracker; this module is the last step, bringing the L3 and L2
 models current. End-to-end flow and combined roadmap:
 `HFC-Application Overview.md`.
 
-## Where we left off (3 Dec 2026, paused)
+## Where we left off (5 Dec 2026)
+
+- **5 Dec — Legend SQL aligned with Nolan's hand-run queries:**
+  `sql/L3_legend.sql` and `sql/L2_legend.sql` now pull `INDUSTRY_NAME`
+  (the industry name; they had been pulling `SECTOR_CODE`, a single
+  letter), include every L4 on file (the `DATA_THROUGH_DATE IS NOT NULL`
+  filter is gone), and L3 sorts by L4. L2 numbers its rows after the
+  closing-info join so Start/End formulas always point at their own row.
+  The acquisition nuance is noted in `L2_legend.sql` (see Legend
+  queries below). TB SQL already matched. Commit pending on Nolan's PC;
+  first test is the IVIK refresh by code.
+- **5 Dec — later phase 6 added** to the Overview (headless worker +
+  Streamlit-in-Snowflake UI). Still proofing on local Streamlit.
+
+### 3 Dec 2026
 
 - **Working end to end on BLIN (Linstol):** created
   `BLIN_TB (Adjusted TB).xlsx` from the NEW L3 template by code (old
@@ -156,7 +170,7 @@ in settings override the profile when filled. Test connection returns
 | freshness.sql                | One row per L3: L3_CODE, L3_NAME, LATEST_PERIOD, LAST_LOADED_AT, DATA_HASH | DATA_HASH = HASH_AGG of the exported columns over the same 3-year window, so any change flags the model. The mart has no loaded-at column. LATEST_PERIOD and the hash skip all-zero rows like L3_tb.sql (3 Dec): an upstream process plugs zero rows for unreported months, so without this "Through" ran ahead of the model (BLIN showed Nov, TB ended Sep). L3_NAME = COMPANY_NAME from MART_ENTITY_COMPANY_DETAILS. |
 | L3_tb.sql                    | 17 columns, DATE to ACQUISITION_DETAIL                                     | Nolan's L3 export; WHERE L3 IN %(l3_codes)s; YTD + 3 prior years; zero rows dropped; amounts × -1                                          |
 | L2_tb.sql                    | 15 columns, no portco account columns, amounts summed                      | Nolan's L2 export; one query covers prefix and list groups                                                                                 |
-| L3_legend.sql, L2_legend.sql | L3: 9 columns A:I; L2: 11 columns A:K                                      | On since 3 Dec 2026: the manual Legend queries, filtered WHERE L3 IN %(l3_codes)s. Financial Start/End arrive as formula text (rows from 2). An empty result leaves the sheet as it is. |
+| L3_legend.sql, L2_legend.sql | L3: 9 columns A:I; L2: 11 columns A:K                                      | On since 3 Dec 2026: the manual Legend queries, filtered WHERE L3 IN %(l3_codes)s. Financial Start/End arrive as formula text (rows from 2). An empty result leaves the sheet as it is. Aligned with the hand-run queries 5 Dec (INDUSTRY_NAME, all L4s on file). |
 | refresh_log_table.sql        | Team log table HFC_DATA.ADMIN.MODEL_REFRESH_LOG                            | Created on first log write if the role allows                                                                                              |
 
 The app renders %(l3_codes)s as a quoted IN list itself, with codes
@@ -166,19 +180,42 @@ because snowflake-connector 3.x and 5.x expand lists differently. A
 message. Neither the cloud workspace nor the computer's sandbox can
 reach Snowflake; only the app on Nolan's PC can.
 
-### Legend queries (20 Nov 2026; in the app since 3 Dec 2026)
+### Legend queries (20 Nov 2026; in the app since 3 Dec 2026; aligned 5 Dec 2026)
 
 The app now runs these on every refresh (sql/L3_legend.sql,
 sql/L2_legend.sql). The hand-run copies in Queries\Legend queries.sql
 stay as a fallback (paste at Legend!A2). Source is
 MART_ENTITY_COMPANY_DETAILS (no separate Legend mart needed for now),
 every L4 on file for the code(s) including inactive/sold ones.
+INDUSTRY_NAME = INDUSTRY_NAME (the name, not SECTOR_CODE; fixed 5 Dec);
 GEOGRAPHY = COMPANY_LOCATION; PURCHASE_DATE = DATE_PURCHASED; L2
 Purchase Basis = MART_CLOSING_PURCHASE_INFO.TTM_EBITDA_BASIS on the
 first L4 of each acquisition only (provisional); EBITDA Forecast blank.
 Financial Start/End come out as MINIFS/MAXIFS formula text (L2 also
 matches on L3 because L4 codes repeat across companies). Full column
 mapping is in Model Templates.md, section Legend export queries.
+
+**Acquisitions and Purchase Basis (5 Dec 2026).** The source is the
+app's `sql/` files; the hand-run copies in `Queries\Legend queries.sql`
+should match them (the L2 row-numbering change isn't in the hand-run
+copy yet).
+
+- `MART_CLOSING_PURCHASE_INFO` has one row per L3 + acquisition number
+  (IVIK 1, IVIK 2, ...; numbering starts at 1 and counts up with each
+  later acquisition of that L3). `KEY_L3_ACQUISITION` carries that pair
+  and is also on `MART_ENTITY_COMPANY_DETAILS` per L4, which is how L4s
+  tie to their acquisition. It comes from the core closing and entity
+  tables (L3 + acquisition ID).
+- How it works today: each L4 joins (LEFT JOIN) to the acquisition its
+  own key points to. The basis shows once per L3 + acquisition, on the
+  first L4 of that acquisition (lowest L4 code); every other L4 in it is
+  blank, so SUM counts each deal once. L4s with no acquisition key get
+  a blank.
+- Rows are numbered after the join, so the MINIFS/MAXIFS references
+  stay right even if the closing mart ever returns two rows for one key.
+- **Deferred on purpose:** a full multi-acquisition view (total basis
+  per L3 across acquisitions, or acquisition 1 only). Not a concern
+  today; revisit when it's needed.
 
 ## Model discovery, templates and workbook layout
 
@@ -273,6 +310,12 @@ Decisions made:
   all L4s per L3 so past entities show; Financial Start/End stay live
   formulas.
 
+- Legend SQL follows Nolan's hand-run queries (5 Dec): INDUSTRY_NAME
+  (not SECTOR_CODE), every L4 on file, no DATA_THROUGH_DATE filter.
+
+- Purchase Basis: one value per L3 + acquisition, on its first L4; full
+  multi-acquisition handling deferred (5 Dec).
+
 Working rules for Claude on this repo:
 
 - Never run git through the device bridge, not even git status: it
@@ -320,6 +363,21 @@ Working rules for Claude on this repo:
 
 - [ ] Confirm Purchase Basis field (TTM_EBITDA_BASIS for now) and find a
   source for EBITDA Forecast
+
+- [x] Legend SQL aligned with the hand-run queries: INDUSTRY_NAME, all
+  L4s on file, L2 rows numbered after the closing join (5 Dec)
+
+- [ ] Commit the 5 Dec SQL + doc changes; Quit and reopen the app
+
+- [ ] Run the two Legend checks in Snowflake: no duplicate
+  KEY_L3_ACQUISITION in MART_CLOSING_PURCHASE_INFO; list L4s with a
+  null KEY_L3_ACQUISITION
+
+- [ ] Copy the new L2 Legend (rows numbered after the join) into
+  Queries\Legend queries.sql
+
+- [ ] Later: full multi-acquisition Purchase Basis (total per L3, or
+  acquisition 1 only) — deferred 5 Dec
 
 - [x] App template paths updated to "NEW L3" / "NEW L2" (3 Dec)
 
