@@ -12,3 +12,4 @@ config/settings.yaml
 
 # Local snapshots of the claude.ai Project docs (the Project is the source of truth)
 Claude outputs/
+config/models.csv
