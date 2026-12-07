@@ -29,6 +29,25 @@ class WorkbookLocked(RuntimeError):
     pass
 
 
+EXCEL_BUSY = -2146777998  # 0x800AC472: Excel rejected the call (busy, or a hidden dialog is open)
+
+
+def _explain(e: Exception, path: Path) -> Exception:
+    """Turn Excel's cryptic COM codes into something actionable."""
+    code = e.args[0] if getattr(e, "args", None) else None
+    if code == EXCEL_BUSY:
+        return RuntimeError(
+            f"Excel stopped responding while working on {path.name} (0x800AC472) - usually a hidden "
+            "dialog (circular-reference warning, repair prompt, links prompt) or OneDrive/SharePoint "
+            "still syncing the file. Open the template in Excel and check for a prompt, or set "
+            "excel.visible: true in settings to watch the run.")
+    if code == -2147352567 and "cannot access the file" in str(e):
+        return RuntimeError(
+            f"Excel can't open {path.name} - another Excel (often a leftover hidden one from a failed run) "
+            "or OneDrive sync is holding it. End stray EXCEL.EXE in Task Manager, let sync finish, retry.")
+    return e
+
+
 def assert_not_open(path: Path) -> None:
     """Excel drops an owner file (~$Name.xlsx) next to a workbook while it's open on
     this PC. For long names it trims the first one or two characters, so check all three."""
@@ -114,56 +133,84 @@ class XlwingsWriter:
         return self
 
     def __exit__(self, *exc):
+        # Never let cleanup raise: a hidden Excel stuck on a dialog rejects every call, and an
+        # exception here used to skip quit() and leave a zombie EXCEL.EXE holding the model open.
         if self.app is not None:
             try:
                 for b in list(self.app.books):
-                    b.close()
-            finally:
+                    try:
+                        b.close()
+                    except Exception:
+                        pass
+            except Exception:
+                pass
+            try:
                 self.app.quit()
-                self.app = None
+            except Exception:
                 try:
-                    import pythoncom
-
-                    pythoncom.CoUninitialize()
-                except ImportError:
+                    self.app.kill()  # force-end this instance only (never the user's own Excel)
+                except Exception:
                     pass
+            self.app = None
+            try:
+                import pythoncom
+
+                pythoncom.CoUninitialize()
+            except ImportError:
+                pass
+        return False
 
     def write(self, path: Path, frames: dict[str, tuple[SheetLayout, pd.DataFrame]], log=print,
               clear_sheets: list[str] | None = None) -> dict[str, int]:
         assert_not_open(path)
-        wb = self.app.books.open(str(path), update_links=False)
         try:
-            if wb.api.ReadOnly:
-                raise WorkbookLocked(f"{path.name} opened read-only - someone else probably has it open.")
-            self.app.calculation = "manual"
-            counts = {}
-            for section, (layout, df) in frames.items():
-                log(f"Writing {len(df):,} rows to '{layout.sheet}'")
-                counts[section] = self._write_sheet(wb.sheets[layout.sheet], layout, df, log)
-            for name in clear_sheets or []:
-                # New model from template: drop the template's sample rows (typed values only;
-                # formulas such as Financial Start/End stay).
-                sh = wb.sheets[name]
-                last = sh.used_range.last_cell
-                if last.row >= 2:
-                    log(f"Clearing sample data on '{name}'")
-                    try:
-                        sh.range((2, 1), (last.row, last.column)).api.SpecialCells(2).ClearContents()
-                    except Exception:
-                        pass  # no constants to clear
-            log("Refreshing pivots / queries")
-            wb.api.RefreshAll()
-            try:
-                self.app.api.CalculateUntilAsyncQueriesDone()
-            except Exception:
-                pass
-            self.app.calculation = "automatic"
-            self.app.calculate()
-            log("Saving")
-            wb.save()
-            return counts
+            self.app.api.AskToUpdateLinks = False
+        except Exception:
+            pass
+        try:
+            wb = self.app.books.open(str(path), update_links=False, ignore_read_only_recommended=True)
+        except Exception as e:
+            raise _explain(e, path) from e
+        try:
+            return self._write_book(wb, path, frames, log, clear_sheets)
+        except Exception as e:
+            raise _explain(e, path) from e
         finally:
-            wb.close()
+            try:
+                wb.close()
+            except Exception:
+                pass  # Excel busy/stuck - __exit__ force-ends the instance
+
+    def _write_book(self, wb, path, frames, log, clear_sheets) -> dict[str, int]:
+        if wb.api.ReadOnly:
+            raise WorkbookLocked(f"{path.name} opened read-only - someone else probably has it open.")
+        self.app.calculation = "manual"
+        counts = {}
+        for section, (layout, df) in frames.items():
+            log(f"Writing {len(df):,} rows to '{layout.sheet}'")
+            counts[section] = self._write_sheet(wb.sheets[layout.sheet], layout, df, log)
+        for name in clear_sheets or []:
+            # New model from template: drop the template's sample rows (typed values only;
+            # formulas such as Financial Start/End stay).
+            sh = wb.sheets[name]
+            last = sh.used_range.last_cell
+            if last.row >= 2:
+                log(f"Clearing sample data on '{name}'")
+                try:
+                    sh.range((2, 1), (last.row, last.column)).api.SpecialCells(2).ClearContents()
+                except Exception:
+                    pass  # no constants to clear
+        log("Refreshing pivots / queries")
+        wb.api.RefreshAll()
+        try:
+            self.app.api.CalculateUntilAsyncQueriesDone()
+        except Exception:
+            pass
+        self.app.calculation = "automatic"
+        self.app.calculate()
+        log("Saving")
+        wb.save()
+        return counts
 
     def _write_sheet(self, sh, lay: SheetLayout, df: pd.DataFrame, log) -> int:
         first = lay.first_data_row
