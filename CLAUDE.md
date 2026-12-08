@@ -4,7 +4,7 @@ Local Streamlit app (Windows, launched from a desktop shortcut). Scope: the full
 
 - **Model Refresh** (built, v0.1): refreshes L3 / L2 Excel models from Snowflake. Layout below.
 - **Financial Intake Router** (planned): headless `intake/` package run by Task Scheduler (`python -m intake.run`), plus Inbox / Intake jobs / Reporting cycle pages.
-- **Plans and status live in the claude.ai Project "HFC Model Refresher"** (source of truth, kept current): `HFC-Application Overview.md` (flow, roadmap, decisions, working rules), `HFC Model Refresh (HFC-Application).md`, `Financial Intake Router.md`, `Snowflake Access Model.md`. Read the relevant one before intake or Snowflake-login work; don't duplicate their content here.
+- **Plans and status live in the claude.ai Project "HFC Model Refresher"** (source of truth, kept current): `HFC-Application Overview.md` (flow, roadmap, decisions, working rules), `HFC Model Refresh (HFC-Application).md`, `Financial Intake Router.md`, `Snowflake Access Model.md`, `hfc_dbt Pipeline (current process).md` (the Excel → parquet → LANDING → dbt process being phased out; repo `C:\Projects\hfc_dbt`, read-only from here). Read the relevant one before intake, dbt or Snowflake-login work; don't duplicate their content here.
 
 ## Snowflake logins
 - One login per function (standard in `Snowflake Access Model.md`): `SVC_MODELS_REFRESH` (read MARTS; INSERT-only on `HFC_DATA.ADMIN.MODEL_REFRESH_LOG`), `SVC_INTAKE`, `SVC_TRANSFORM` (dbt). The app must never sign in as `SVC_DBT`.
