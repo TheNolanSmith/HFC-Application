@@ -8,7 +8,7 @@ Local Streamlit app (Windows, launched from a desktop shortcut). Scope: the full
 
 ## Snowflake logins
 - One login per function (standard in `Snowflake Access Model.md`): `SVC_MODELS_REFRESH` (read MARTS; INSERT-only on `HFC_DATA.ADMIN.MODEL_REFRESH_LOG`), `SVC_INTAKE`, `SVC_TRANSFORM` (dbt). The app must never sign in as `SVC_DBT`.
-- `scripts/service_login.py create|activate <USER>`: key in `~/.snowflake/keys`, passphrase in Credential Manager (service `HFC-Application`), setup SQL in `sql/admin/`. `activate` proves reads work and writes are refused before switching `settings.yaml`.
+- `scripts/service_login.py create|activate all|<USER>`: keys in `~/.snowflake/keys`, passphrases in Credential Manager (service `HFC-Application`). Setup SQL: `sql/admin/setup_<function>.sql` + `setup_checks.sql` (appended to every run). `activate` proves each login's reads/writes and refusals, saves it to `settings.yaml` `connections.<function>`; SVC_MODELS_REFRESH also becomes the app's sign-in.
 
 ## Target layout for intake (not built yet)
 - `intake/`: `capture`, `explode`, `triage`, `match`, `act`, `tracker`, `jobs`, `digest`, `run`. No Streamlit imports. Reuses `app/core` (config, sources, registry, refresh).
