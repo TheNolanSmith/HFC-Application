@@ -78,7 +78,26 @@ def _local(db: Path = LOCAL_DB) -> sqlite3.Connection:
     return con
 
 
+def _plain(v):
+    """pandas/numpy values -> plain Python. NaT/NaN -> None (the Snowflake connector
+    formats NaT as a datetime and fails: "Unknown format code 'd' for ... 'float'")."""
+    if v is None:
+        return None
+    try:
+        if pd.isna(v):
+            return None
+    except (TypeError, ValueError):
+        pass
+    if isinstance(v, pd.Timestamp):
+        v = v.to_pydatetime()
+        return v.replace(tzinfo=None) if v.tzinfo else v
+    if hasattr(v, "item") and type(v).__module__ == "numpy":
+        return v.item()
+    return v
+
+
 def _sqlite_value(v):
+    v = _plain(v)
     if isinstance(v, (datetime, date)):
         return v.isoformat()
     return v
@@ -145,7 +164,7 @@ class RefreshLog:
             self._ensure_table()
             self.source.execute(
                 f"INSERT INTO {self.table} ({', '.join(FIELDS)}) VALUES ({', '.join(['%s'] * len(FIELDS))})",
-                rec.row(),
+                [_plain(v) for v in rec.row()],
             )
             self.last_remote_error = None
         except Exception as e:  # never let logging break a refresh

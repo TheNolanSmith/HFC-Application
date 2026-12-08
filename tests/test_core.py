@@ -350,3 +350,18 @@ def test_legend_written_with_formulas_and_empty_export_keeps_it(tmp_path):
     r = refresh_models([m], settings, src, log, log=msgs.append)[0]
     assert r.ok and any("Legend export returned 0 rows" in x for x in msgs)
     assert load_workbook(f)["Legend"]["D3"].value == "Matrix"
+
+
+def test_log_values_are_plain_for_snowflake():
+    import numpy as np
+    rec = refresh_log.RunRecord("L3_X", "X", "L3", "X", "x.xlsx", datetime(2026, 12, 8, 9, 0))
+    rec.DATA_LOADED_AT = pd.NaT
+    rec.TB_ROWS = np.int64(6233)
+    rec.THROUGH_PERIOD = date(2026, 9, 30)
+    rec.finish("SUCCESS")
+    row = [refresh_log._plain(v) for v in rec.row()]
+    d = dict(zip(refresh_log.FIELDS, row))
+    assert d["DATA_LOADED_AT"] is None
+    assert type(d["TB_ROWS"]) is int and d["TB_ROWS"] == 6233
+    assert d["THROUGH_PERIOD"] == date(2026, 9, 30)
+    assert refresh_log._plain(pd.Timestamp("2026-12-08 10:00", tz="UTC")).tzinfo is None
