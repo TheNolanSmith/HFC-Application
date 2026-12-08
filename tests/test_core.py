@@ -365,3 +365,142 @@ def test_log_values_are_plain_for_snowflake():
     assert type(d["TB_ROWS"]) is int and d["TB_ROWS"] == 6233
     assert d["THROUGH_PERIOD"] == date(2026, 9, 30)
     assert refresh_log._plain(pd.Timestamp("2026-12-08 10:00", tz="UTC")).tzinfo is None
+
+
+
+def test_l2_by_letter_create_update_rebuild(tmp_path, monkeypatch):
+    """Any L2 by letter: E -> every L3 starting with E, file in the E vertical's .Models, created from the
+    L2 template, then updated, then rebuilt from a fresh template; a failed rebuild puts the old file back."""
+    from core import discovery
+    from core.refresh import refresh_l2_group
+    root = tmp_path / "Company Financials"
+    (root / "E_Energy_Vertical").mkdir(parents=True)
+    (root / "EABC_Alpha" / ".Models").mkdir(parents=True)
+    tdir = tmp_path / "Model Templates"
+    demo._make_workbook(tdir / "HFC_Model - (insert group name) NEW L2.xlsx", "L2")
+    settings = config.load_settings(tmp_path / "none.yaml")
+    settings.update(demo_mode=True)
+    # stale configured name on purpose: the * NEW L2 file in the same folder is found instead
+    settings["paths"].update(l2_template=str(tdir / "old name.xlsx"), l3_template="",
+                             backups_dir=str(tmp_path / "bk"))
+    monkeypatch.setattr("core.refresh.models_root", lambda s: root)
+    all_codes = ["EABC", "EXYZ", "TJED"]
+    fresh = pd.DataFrame({"L3_CODE": all_codes, "L3_NAME": None, "LATEST_PERIOD": [date(2026, 10, 31)] * 3,
+                          "LAST_LOADED_AT": pd.NaT, "DATA_HASH": ["a", "b", "c"]})
+    reg = tmp_path / "models.csv"
+    seen = []
+
+    def export(level, section, codes):
+        if section != "tb":
+            return None
+        seen.append((level, tuple(codes)))
+        return pd.DataFrame({"L3": list(codes), "DATE": [date(2026, 10, 31)] * len(codes)})
+
+    src = DemoSource()
+    src.export = export
+    log = refresh_log.RefreshLog(settings, db=tmp_path / "l.db")
+
+    def plan():
+        return discovery.plan_l2(root, settings, all_codes, letters=["e"],
+                                 registered=registry.load_models(reg, active_only=False))
+
+    def run(p, **kw):
+        return refresh_l2_group(p, settings, src, log, fresh=fresh, log=lambda x: None,
+                                registered=registry.load_models(reg, active_only=False), registry_path=reg, **kw)
+
+    p1 = plan()
+    target = root / "E_Energy_Vertical" / ".Models" / "HFC_Model - Energy.xlsx"
+    assert (p1.action, p1.model_id, p1.name, p1.rule, p1.codes, p1.target) == \
+        ("create", "L2_E", "Energy", "prefix:E", ["EABC", "EXYZ"], target)
+
+    r1 = run(p1)
+    assert [r.ok for r in r1] == [True] and "New model" in r1[0].record.MESSAGE and target.exists()
+    assert seen[-1] == ("L2", ("EABC", "EXYZ"))
+    assert load_workbook(target)["TB"]["A3"].value == "EXYZ"
+    row = registry.load_frame(reg).iloc[0]
+    assert (row.model_id, row.level, row.l3_codes) == ("L2_E", "L2", "prefix:E")
+
+    p2 = plan()
+    assert p2.action == "update" and p2.target == target
+    r2 = run(p2)
+    assert r2[0].ok and "New model" not in r2[0].record.MESSAGE
+
+    # rebuild: a marker added to the live file is gone afterwards; backup kept
+    wb = load_workbook(target); wb["Spread"]["Z1"] = "hand edit"; wb.save(target)
+    r3 = run(plan(), rebuild=True)
+    assert r3[0].ok and "Rebuilt" in r3[0].record.MESSAGE
+    assert load_workbook(target)["Spread"]["Z1"].value is None
+    assert list((tmp_path / "bk" / "L2_E").glob("*HFC_Model - Energy.xlsx"))
+
+    # failed rebuild restores the previous file
+    wb = load_workbook(target); wb["Spread"]["Z1"] = "keep me"; wb.save(target)
+    src.export = lambda level, section, codes: pd.DataFrame() if section == "tb" else None
+    r4 = run(plan(), rebuild=True)
+    assert not r4[0].ok and load_workbook(target)["Spread"]["Z1"].value == "keep me"
+    src.export = export
+
+    # with its L3s first: EABC has a folder (created from L3 template), EXYZ has none (skipped)
+    demo._make_workbook(tdir / "XXXX_TB (Adjusted TB) NEW L3.xlsx", "L3")
+    settings["paths"]["l3_template"] = str(tdir / "XXXX_TB (Adjusted TB) NEW L3.xlsx")
+    r5 = run(plan(), l3_codes=["EABC"])
+    assert [(r.model.level, r.ok) for r in r5] == [("L3", True), ("L2", True)]
+    assert set(registry.load_frame(reg)["model_id"]) == {"L2_E", "L3_EABC"}
+
+
+def test_l2_by_list_and_placement(tmp_path):
+    from core import discovery
+    root = tmp_path / "CF"
+    (root / "T_Transportation_Vertical").mkdir(parents=True)
+    (root / "T_Transportation_Vertical" / ".Models").mkdir()
+    (root / "T_Transportation_Vertical" / ".Models" / "HFoC_Group_Model - Transportation.xlsm").write_bytes(b"x")
+    tmpl = tmp_path / "HFC_Model - (insert group name) NEW L2.xlsx"
+    demo._make_workbook(tmpl, "L2")
+    s = {"paths": {"l2_template": str(tmpl)}}
+    codes = ["TJED", "TPRM", "MFMF", "MFHE", "EABC"]
+
+    fresh = pd.DataFrame({"L3_CODE": ["TJED", "TPRM", "MFMF", "MFHE"],
+                          "INDUSTRY_NAME": ["Transportation", "Transportation", "Manufacturing", None]})
+    ind = discovery.industry_by_letter(fresh)
+    assert ind == {"T": "Transportation", "M": "Manufacturing"}
+    assert discovery.plan_l2(root, s, codes, letters=["T"], industries=ind).target.name == \
+        "HFC_Model - Transportation.xlsx"
+    assert discovery.plan_l2(root, s, codes, letters=["T"], name="Fleet", industries=ind).name == "Fleet"
+
+    # Industry letter folders: E -> 'E - Equipment Rental', RE -> 'RE - Real Estate' (R doesn't match RE)
+    ind_dir = tmp_path / "HFC Financial Models" / "Industry"
+    for n in ("E - Equipment Rental", "RE - Real Estate", "T - Transportation"):
+        (ind_dir / n).mkdir(parents=True)
+    s2 = {"paths": {"l2_template": str(tmpl), "l2_dir": str(ind_dir.parent), "l2_letter_dir": str(ind_dir)}}
+    codes2 = codes + ["REAB", "RXYZ"]
+    assert set(discovery.letter_folders(s2)) == {"E", "RE", "T"}
+    p = discovery.plan_l2(root, s2, codes2, letters=["E"], industries={"E": "Equipment Rental"})
+    assert p.target == ind_dir / "E - Equipment Rental" / "HFC_Model - Equipment Rental.xlsx"
+    p = discovery.plan_l2(root, s2, codes2, letters=["RE"])
+    assert p.codes == ["REAB"] and p.target == ind_dir / "RE - Real Estate" / "HFC_Model - Real Estate.xlsx"
+    p = discovery.plan_l2(root, s2, codes2, letters=["R"], name="R group")
+    assert p.target == ind_dir.parent / "HFC_Model - R group.xlsx"
+    p = discovery.plan_l2(root, s2, codes2, codes=["TJED", "MFMF"], name="Mix")
+    assert p.target == ind_dir.parent / "HFC_Model - Mix.xlsx"
+    (ind_dir / "T - Transportation" / "HFC_Model - Trans Old.xlsx").write_bytes(b"x")
+    p = discovery.plan_l2(root, s2, codes2, letters=["T"], industries=ind)
+    assert p.action == "update" and p.target.name == "HFC_Model - Trans Old.xlsx"
+    assert discovery.industry_by_letter(fresh, ["T", "RE"]) == {"T": "Transportation"}
+
+    p = discovery.plan_l2(root, s, codes, codes=["tjed", "TPRM"], name="Trucking")
+    assert p.action == "create" and p.rule == "TJED, TPRM" and p.model_id == "L2_TRUCKING"
+    assert p.target == root / "T_Transportation_Vertical/.Models/HFC_Model - Trucking.xlsx"
+    assert p.old_files == ["HFoC_Group_Model - Transportation.xlsm"]
+
+    assert discovery.plan_l2(root, s, codes, codes=["TJED"], name="").action == "no name"
+    assert discovery.plan_l2(root, s, codes, letters=["M"]).action == "no folder"       # no M_ folder
+    assert discovery.plan_l2(root, s, codes, letters=["Q"]).action == "no codes"
+    assert discovery.plan_l2(root, s, codes, letters=["E", "T"], name="Mixed").action == "no folder"
+    s["paths"]["l2_dir"] = "L2 Models"
+    p = discovery.plan_l2(root, s, codes, letters=["M"], name="Manufacturing")
+    assert p.action == "create" and p.target == root / "L2 Models/HFC_Model - Manufacturing.xlsx"
+    assert p.codes == ["MFHE", "MFMF"]
+    # a registered group with the same rule keeps its id, name and file
+    f = root / "elsewhere/HFC_Model - MF.xlsx"; f.parent.mkdir(); f.write_bytes(b"x")
+    reg = [Model("L2_MF", "L2", "MF group", "prefix: m", str(f))]
+    p = discovery.plan_l2(root, s, codes, letters=["M"], registered=reg)
+    assert (p.model_id, p.name, p.action, p.target) == ("L2_MF", "MF group", "update", f)

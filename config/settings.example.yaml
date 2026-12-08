@@ -32,6 +32,14 @@ paths:
   # model yet (and the L2 equivalent). Blank = don't auto-create.
   l3_template: ""
   l2_template: ""
+  # Where L2 group models (HFC_Model - <name>.xlsx) live, by letter or cherry-picked list - e.g.
+  #   C:/Users/<you>/DHR Global/Global CF - Documents/General/HFC Financial Models
+  # Full path, or relative to models_root. Blank = the letter's vertical folder under models_root
+  # (<L>_<Vertical>/.Models), which can't hold multi-letter or mixed-letter groups.
+  l2_dir: ""
+  # Letter L2s go in this folder's '<letter> - <Industry>' subfolder when one exists
+  # (e.g. Industry/E - Equipment Rental, Industry/RE - Real Estate); otherwise in l2_dir.
+  l2_letter_dir: ""
   # Local backups taken before every write (kept off SharePoint on purpose).
   backups_dir: "~/HFC-Application/backups"
   keep_backups: 5               # per model

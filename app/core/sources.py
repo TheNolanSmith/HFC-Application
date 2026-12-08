@@ -1,7 +1,7 @@
 """Where data comes from: Snowflake for real runs, a generated dataset in demo mode.
 
 Both expose the same three calls:
-  freshness()                  -> DataFrame[L3_CODE, L3_NAME, LATEST_PERIOD, LAST_LOADED_AT]
+  freshness()                  -> DataFrame[L3_CODE, L3_NAME, INDUSTRY_NAME, LATEST_PERIOD, LAST_LOADED_AT]
   export(level, section, codes)-> DataFrame written into the workbook (None if no SQL for it)
   execute(sql, params)         -> run a statement (used by the Snowflake refresh log)
 """
@@ -80,14 +80,14 @@ def sql_status() -> dict[str, str]:
 
 def _normalize_freshness(df: pd.DataFrame) -> pd.DataFrame:
     df = df.rename(columns=str.upper)
-    for c in ("L3_CODE", "L3_NAME", "LATEST_PERIOD", "LAST_LOADED_AT", "DATA_HASH"):
+    for c in ("L3_CODE", "L3_NAME", "INDUSTRY_NAME", "LATEST_PERIOD", "LAST_LOADED_AT", "DATA_HASH"):
         if c not in df.columns:
             df[c] = None
     df["L3_CODE"] = df["L3_CODE"].astype(str).str.strip().str.upper()
     df["LATEST_PERIOD"] = pd.to_datetime(df["LATEST_PERIOD"]).dt.date
     df["LAST_LOADED_AT"] = pd.to_datetime(df["LAST_LOADED_AT"])
     df["DATA_HASH"] = df["DATA_HASH"].map(lambda v: None if v is None or pd.isna(v) else str(v))
-    return df[["L3_CODE", "L3_NAME", "LATEST_PERIOD", "LAST_LOADED_AT", "DATA_HASH"]]
+    return df[["L3_CODE", "L3_NAME", "INDUSTRY_NAME", "LATEST_PERIOD", "LAST_LOADED_AT", "DATA_HASH"]]
 
 
 # --------------------------------------------------------------------------- dbt profile

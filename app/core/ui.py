@@ -10,7 +10,7 @@ import pandas as pd
 import streamlit as st
 
 from . import config, demo, registry
-from .refresh import refresh_l3_codes, refresh_models
+from .refresh import refresh_l2_group, refresh_l3_codes, refresh_models
 from .refresh_log import RefreshLog
 from .sources import DemoSource, SnowflakeSource
 
@@ -122,11 +122,15 @@ def sidebar() -> None:
 
 
 # --------------------------------------------------------------------------- runner
-def run_refresh(selected: list[registry.Model], codes: list[str] | None = None) -> None:
-    """Refresh registered models, or (codes=...) any L3s by code - creating new-template models as needed
-    and adding them to the registry after a successful run."""
+def run_refresh(selected: list[registry.Model], codes: list[str] | None = None, l2_plan=None,
+                l2_rebuild: bool = False, l2_with_l3s: list[str] | None = None) -> None:
+    """Refresh registered models, (codes=...) any L3s by code, or (l2_plan=...) one L2 group by letter / list -
+    creating new-template models as needed and adding them to the registry after a successful run."""
     if codes:
         selected = [registry.Model(f"L3_{c}", "L3", c, c, "") for c in codes]  # count / progress only
+    if l2_plan is not None:
+        selected = [registry.Model(f"L3_{c}", "L3", c, c, "") for c in l2_with_l3s or []] + \
+                   [registry.Model(l2_plan.model_id, "L2", l2_plan.name, l2_plan.rule, "")]
     if not selected:
         st.warning("Nothing selected.")
         return
@@ -144,11 +148,16 @@ def run_refresh(selected: list[registry.Model], codes: list[str] | None = None) 
 
         def on_done(_res) -> None:
             done["n"] += 1
-            prog.progress(done["n"] / len(selected))
+            prog.progress(min(1.0, done["n"] / len(selected)))
 
         try:
             fresh, _ = freshness()
-            if codes:
+            if l2_plan is not None:
+                results = refresh_l2_group(l2_plan, s, source(), refresh_log(), fresh=fresh, log=log,
+                                           on_done=on_done, rebuild=l2_rebuild, l3_codes=l2_with_l3s,
+                                           registered=models(active_only=False),
+                                           registry_path=registry.registry_file(s))
+            elif codes:
                 results = refresh_l3_codes(codes, s, source(), refresh_log(), fresh=fresh, log=log, on_done=on_done,
                                            registered=models(active_only=False),
                                            registry_path=registry.registry_file(s))

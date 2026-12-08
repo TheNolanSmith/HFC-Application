@@ -20,6 +20,7 @@ WITH win AS (
 SELECT
     w.L3                        AS L3_CODE,
     MAX(n.COMPANY_NAME)         AS L3_NAME,
+    MAX(n.INDUSTRY_NAME)        AS INDUSTRY_NAME,   -- same field as the Legend's industry column; names L2s by letter
     w.LATEST_PERIOD,
     NULL::TIMESTAMP_NTZ         AS LAST_LOADED_AT,
     HASH_AGG(
@@ -38,7 +39,8 @@ JOIN HFC_DATA.MARTS.MART_ACCOUNT_ACTUALS_DETAILS d
  AND NOT (ABS(COALESCE(d.PERIODIC, 0)) < 0.0005
       AND ABS(COALESCE(d.PERPETUAL_YTD, 0)) < 0.0005)
 LEFT JOIN (
-    SELECT L3, MAX(COMPANY_NAME) AS COMPANY_NAME      -- display name only; not in the hash
+    SELECT L3, MAX(COMPANY_NAME) AS COMPANY_NAME,     -- display names only; not in the hash
+           MAX(INDUSTRY_NAME) AS INDUSTRY_NAME
     FROM HFC_DATA.MARTS.MART_ENTITY_COMPANY_DETAILS
     GROUP BY L3
 ) n
