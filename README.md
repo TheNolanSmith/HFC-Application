@@ -62,6 +62,12 @@ The app uses xlwings to run a private, hidden copy of Excel, so pivots, slicers,
 6. Runs RefreshAll and recalculates.
 7. Saves.
 
+## Troubleshooting
+
+- **OLE error 0x800ac472 / "Excel stopped responding"**: the hidden Excel hit a pop-up nobody can see, usually from the template (circular reference warning, repair prompt, links prompt). Open the template yourself, clear the prompt, save. Set `excel.visible: true` in settings to watch a run.
+- **"Excel cannot access the file"**: another Excel (often a leftover from a failed run) or OneDrive sync is holding the model. End stray Excel processes in Task Manager, let sync finish, retry. If a failed first run left `<CODE>_TB (Adjusted TB).xlsx` behind, delete it so the app recreates it from the template.
+- **Code changes**: quit the app and reopen it from the desktop icon; a running app keeps the old code.
+
 ## Updating
 
 Pull the latest code, then re-run `install.ps1`. It never overwrites `config\settings.yaml`.

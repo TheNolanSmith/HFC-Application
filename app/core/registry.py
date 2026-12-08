@@ -1,6 +1,6 @@
 """Model registry: which workbooks exist, what level they are, which L3 codes feed them.
 
-Stored as config/models.csv so it diffs cleanly in git and can be edited in Excel
+Stored as config/models.csv (git-ignored, local; install.ps1 seeds it from models.example.csv) so it can be edited in Excel
 or from the app's Models page.
 
 l3_codes column:
