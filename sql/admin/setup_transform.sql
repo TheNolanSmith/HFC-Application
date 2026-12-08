@@ -49,12 +49,40 @@ GRANT ROLE SVC_TRANSFORM_ROLE TO ROLE SYSADMIN;   -- admins can USE ROLE it to t
 GRANT USAGE ON WAREHOUSE HFC_WH_TRANSFORM TO ROLE SVC_TRANSFORM_ROLE;
 GRANT USAGE ON DATABASE  HFC_DATA         TO ROLE SVC_TRANSFORM_ROLE;
 
--- LANDING: read only (current + future, schema level).
+-- LANDING: read only (current objects; future ones below).
 GRANT USAGE  ON SCHEMA HFC_DATA.LANDING                  TO ROLE SVC_TRANSFORM_ROLE;
 GRANT SELECT ON ALL TABLES    IN SCHEMA HFC_DATA.LANDING TO ROLE SVC_TRANSFORM_ROLE;
 GRANT SELECT ON ALL VIEWS     IN SCHEMA HFC_DATA.LANDING TO ROLE SVC_TRANSFORM_ROLE;
-GRANT SELECT ON FUTURE TABLES IN SCHEMA HFC_DATA.LANDING TO ROLE SVC_TRANSFORM_ROLE;
-GRANT SELECT ON FUTURE VIEWS  IN SCHEMA HFC_DATA.LANDING TO ROLE SVC_TRANSFORM_ROLE;
+
+-- Future grants in LANDING: only if LANDING already has schema-level future
+-- grants. A first schema-level future grant would switch off the database-level
+-- ones there, which the current loader / dbt may rely on. If skipped, re-run
+-- this script after adding a LANDING table (so the new table is readable).
+EXECUTE IMMEDIATE $$
+DECLARE
+    n      INTEGER DEFAULT 0;
+    grants ARRAY DEFAULT ARRAY_CONSTRUCT(
+        'GRANT SELECT ON FUTURE TABLES IN SCHEMA HFC_DATA.LANDING TO ROLE SVC_TRANSFORM_ROLE',
+        'GRANT SELECT ON FUTURE VIEWS IN SCHEMA HFC_DATA.LANDING TO ROLE SVC_TRANSFORM_ROLE');
+    g      VARCHAR;
+    notes  VARCHAR DEFAULT '';
+BEGIN
+    EXECUTE IMMEDIATE 'SHOW FUTURE GRANTS IN SCHEMA HFC_DATA.LANDING';
+    SELECT COUNT(*) INTO :n FROM TABLE(RESULT_SCAN(LAST_QUERY_ID()));
+    IF (n = 0) THEN
+        RETURN 'LANDING future grants for SVC_TRANSFORM_ROLE skipped (LANDING uses database-level future grants)';
+    END IF;
+    FOR i IN 0 TO ARRAY_SIZE(grants) - 1 DO
+        g := GET(grants, i)::VARCHAR;
+        BEGIN
+            EXECUTE IMMEDIATE :g;
+        EXCEPTION
+            WHEN OTHER THEN notes := notes || ' | skipped: ' || g || ' (' || SQLERRM || ')';
+        END;
+    END FOR;
+    RETURN 'LANDING future grants for SVC_TRANSFORM_ROLE applied' || notes;
+END;
+$$;
 
 -- dbt schemas: may create tables and views. Ownership of the existing objects
 -- moves at cutover, not here. Skips a schema that does not exist (the test
@@ -64,13 +92,14 @@ DECLARE
     schemas ARRAY DEFAULT ARRAY_CONSTRUCT('STAGING', 'SNAPSHOTS', 'CORE', 'MARTS',
                                           'DBT_TEST__AUDIT', 'DBT_TEST_AUDIT');
     s    VARCHAR;
+    stmt VARCHAR;
     done VARCHAR DEFAULT '';
 BEGIN
     FOR i IN 0 TO ARRAY_SIZE(schemas) - 1 DO
         s := GET(schemas, i)::VARCHAR;
+        stmt := 'GRANT USAGE, CREATE TABLE, CREATE VIEW ON SCHEMA HFC_DATA.' || s || ' TO ROLE SVC_TRANSFORM_ROLE';
         BEGIN
-            EXECUTE IMMEDIATE 'GRANT USAGE, CREATE TABLE, CREATE VIEW ON SCHEMA HFC_DATA.' || s
-                              || ' TO ROLE SVC_TRANSFORM_ROLE';
+            EXECUTE IMMEDIATE :stmt;
             done := done || s || ' ';
         EXCEPTION
             WHEN OTHER THEN done := done || '(' || s || ' skipped) ';

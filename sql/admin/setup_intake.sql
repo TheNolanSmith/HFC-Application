@@ -3,6 +3,7 @@
 --
 --   user       SVC_INTAKE          key-pair only, TYPE = SERVICE
 --   role       SVC_INTAKE_ROLE     write LANDING + own the INTAKE schema.
+--                                  Covers today's loader: PUT on STG_PARQUET, TRUNCATE + COPY.
 --                                  Nothing in STAGING / SNAPSHOTS / CORE / MARTS.
 --   warehouse  HFC_WH_INTAKE       X-Small, 60 s auto-suspend, own monitor
 --
@@ -46,36 +47,62 @@ GRANT ROLE SVC_INTAKE_ROLE TO ROLE SYSADMIN;   -- admins can USE ROLE it to test
 GRANT USAGE ON WAREHOUSE HFC_WH_INTAKE TO ROLE SVC_INTAKE_ROLE;
 GRANT USAGE ON DATABASE  HFC_DATA      TO ROLE SVC_INTAKE_ROLE;
 
--- LANDING: load files and write rows. Schema-level (current + future), because
--- schema-level future grants override database-level ones.
+-- LANDING: load files and write rows (current objects; future ones below).
 GRANT USAGE ON SCHEMA HFC_DATA.LANDING TO ROLE SVC_INTAKE_ROLE;
 GRANT CREATE TABLE, CREATE STAGE, CREATE FILE FORMAT
       ON SCHEMA HFC_DATA.LANDING TO ROLE SVC_INTAKE_ROLE;
 GRANT SELECT, INSERT, UPDATE, DELETE, TRUNCATE
       ON ALL TABLES    IN SCHEMA HFC_DATA.LANDING TO ROLE SVC_INTAKE_ROLE;
-GRANT SELECT, INSERT, UPDATE, DELETE, TRUNCATE
-      ON FUTURE TABLES IN SCHEMA HFC_DATA.LANDING TO ROLE SVC_INTAKE_ROLE;
 -- Stages and file formats: skipped (and reported) rather than stopping the
 -- run if one does not apply, e.g. WRITE on an external stage.
 EXECUTE IMMEDIATE $$
 DECLARE
     grants ARRAY DEFAULT ARRAY_CONSTRUCT(
         'GRANT READ, WRITE ON ALL STAGES IN SCHEMA HFC_DATA.LANDING TO ROLE SVC_INTAKE_ROLE',
-        'GRANT READ, WRITE ON FUTURE STAGES IN SCHEMA HFC_DATA.LANDING TO ROLE SVC_INTAKE_ROLE',
-        'GRANT USAGE ON ALL FILE FORMATS IN SCHEMA HFC_DATA.LANDING TO ROLE SVC_INTAKE_ROLE',
-        'GRANT USAGE ON FUTURE FILE FORMATS IN SCHEMA HFC_DATA.LANDING TO ROLE SVC_INTAKE_ROLE');
+        'GRANT USAGE ON ALL FILE FORMATS IN SCHEMA HFC_DATA.LANDING TO ROLE SVC_INTAKE_ROLE');
     g     VARCHAR;
     notes VARCHAR DEFAULT '';
 BEGIN
     FOR i IN 0 TO ARRAY_SIZE(grants) - 1 DO
         g := GET(grants, i)::VARCHAR;
         BEGIN
-            EXECUTE IMMEDIATE g;
+            EXECUTE IMMEDIATE :g;
         EXCEPTION
             WHEN OTHER THEN notes := notes || ' | skipped: ' || g || ' (' || SQLERRM || ')';
         END;
     END FOR;
     RETURN 'LANDING stage/file-format grants done' || notes;
+END;
+$$;
+
+-- Future grants in LANDING: only if LANDING already has schema-level future
+-- grants. A first schema-level future grant would switch off the database-level
+-- ones there, which the current loader / dbt may rely on. If skipped, re-run
+-- this script after adding a LANDING table (tables intake creates itself are its own anyway).
+EXECUTE IMMEDIATE $$
+DECLARE
+    n      INTEGER DEFAULT 0;
+    grants ARRAY DEFAULT ARRAY_CONSTRUCT(
+        'GRANT SELECT, INSERT, UPDATE, DELETE, TRUNCATE ON FUTURE TABLES IN SCHEMA HFC_DATA.LANDING TO ROLE SVC_INTAKE_ROLE',
+        'GRANT READ, WRITE ON FUTURE STAGES IN SCHEMA HFC_DATA.LANDING TO ROLE SVC_INTAKE_ROLE',
+        'GRANT USAGE ON FUTURE FILE FORMATS IN SCHEMA HFC_DATA.LANDING TO ROLE SVC_INTAKE_ROLE');
+    g      VARCHAR;
+    notes  VARCHAR DEFAULT '';
+BEGIN
+    EXECUTE IMMEDIATE 'SHOW FUTURE GRANTS IN SCHEMA HFC_DATA.LANDING';
+    SELECT COUNT(*) INTO :n FROM TABLE(RESULT_SCAN(LAST_QUERY_ID()));
+    IF (n = 0) THEN
+        RETURN 'LANDING future grants for SVC_INTAKE_ROLE skipped (LANDING uses database-level future grants)';
+    END IF;
+    FOR i IN 0 TO ARRAY_SIZE(grants) - 1 DO
+        g := GET(grants, i)::VARCHAR;
+        BEGIN
+            EXECUTE IMMEDIATE :g;
+        EXCEPTION
+            WHEN OTHER THEN notes := notes || ' | skipped: ' || g || ' (' || SQLERRM || ')';
+        END;
+    END FOR;
+    RETURN 'LANDING future grants for SVC_INTAKE_ROLE applied' || notes;
 END;
 $$;
 

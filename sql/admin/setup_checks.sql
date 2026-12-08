@@ -8,7 +8,7 @@
 --   40-48  transform cutover: dbt schemas, owners, future grants, where dbt runs
 -- =============================================================================
 USE ROLE ACCOUNTADMIN;
-USE WAREHOUSE HFC_WH_ADMIN;
+USE WAREHOUSE {{CHECK_WAREHOUSE}};   -- filled in by service_login.py: a warehouse this run created
 USE SCHEMA HFC_DATA.PUBLIC;
 
 CREATE OR REPLACE TEMPORARY TABLE ACCESS_AUDIT (SEQ NUMBER, SECTION VARCHAR, DETAIL VARIANT);

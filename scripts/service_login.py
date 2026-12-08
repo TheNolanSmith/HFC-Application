@@ -162,7 +162,8 @@ def create(users: list[str], force: bool) -> int:
             return 1
         template = config.SQL_DIR / "admin" / LOGINS[user]["template"]
         parts.append(template.read_text(encoding="utf-8").replace("{{RSA_PUBLIC_KEY}}", pub))
-    parts.append((config.SQL_DIR / "admin" / CHECKS_TEMPLATE).read_text(encoding="utf-8"))
+    parts.append((config.SQL_DIR / "admin" / CHECKS_TEMPLATE).read_text(encoding="utf-8")
+                 .replace("{{CHECK_WAREHOUSE}}", LOGINS[users[0]]["warehouse"]))
     sql = "\n\n".join(p.rstrip() for p in parts) + "\n"
 
     name = "ALL" if len(users) > 1 else users[0]
