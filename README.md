@@ -4,7 +4,7 @@ Local desktop app that carries monthly portfolio financials from the inbox to cu
 
 | Module | What it does | Status |
 |---|---|---|
-| **Financial Intake Router** (`intake/`) | Watches `hf-financials@`, matches each file to its L4 model and period, files it, updates the Snowflake reporting tracker, runs the L4 model intake, sends a daily digest. Uncertain items go to the Inbox review queue. | Planned — see `Claude outputs/Financial Intake Router.md` |
+| **Financial Intake Router** (`intake/`) | Watches `hf-financials@`, matches each file to its L4 model and period, files it, updates the Snowflake reporting tracker, runs the L4 model intake, sends a daily digest. Uncertain items go to the Inbox review queue. | Planned — see the Project doc `Financial Intake Router.md` |
 | **Model Refresh** (`app/`) | Writes Snowflake TB exports into the L3 / L2 Excel models. | v0.1 — described below |
 
 The reporting tracker links them: once every L4 under an L3 is in, the L3 (then its L2) is ready to refresh. Full flow and roadmap: `Claude outputs/HFC-Application Overview.md`.
@@ -38,7 +38,7 @@ If the company only has an old v-numbered model (e.g. `BLIN_TBv6.0 (Adjusted TB)
 
 ## Go live
 
-1. **Snowflake sign-in**: run `python scripts\service_login.py create SVC_MODELS_REFRESH`, run the SQL it copies in Snowsight (ACCOUNTADMIN), then `python scripts\service_login.py activate SVC_MODELS_REFRESH`. **Settings page**: Set **Models root** to your synced SharePoint folder. Click **Save**, then **Test connection**.
+1. **Snowflake sign-in** (done on Nolan's PC 8 Dec 2026; only needed on a new PC or after a lost key): run `python scripts\service_login.py create all`, paste the SQL it copies into a Snowsight worksheet and Run All as ACCOUNTADMIN, then `python scripts\service_login.py activate all`. **Settings page**: Set **Models root** to your synced SharePoint folder. Click **Save**, then **Test connection**.
 2. **`sql/` folder**: paste your real queries over the `<<placeholders>>`:
    | File | What it returns |
    |---|---|

@@ -7,7 +7,7 @@ Local Streamlit app (Windows, launched from a desktop shortcut). Scope: the full
 - **Plans and status live in the claude.ai Project "HFC Model Refresher"** (source of truth, kept current): `HFC-Application Overview.md` (flow, roadmap, decisions, working rules), `HFC Model Refresh (HFC-Application).md`, `Financial Intake Router.md`, `Snowflake Access Model.md`, `hfc_dbt Pipeline (current process).md` (the Excel → parquet → LANDING → dbt process being phased out; repo `C:\Projects\hfc_dbt`, read-only from here). Read the relevant one before intake, dbt or Snowflake-login work; don't duplicate their content here.
 
 ## Snowflake logins
-- One login per function (standard in `Snowflake Access Model.md`): `SVC_MODELS_REFRESH` (read MARTS; INSERT-only on `HFC_DATA.ADMIN.MODEL_REFRESH_LOG`), `SVC_INTAKE`, `SVC_TRANSFORM` (dbt). The app must never sign in as `SVC_DBT`.
+- One login per function (standard in `Snowflake Access Model.md`): `SVC_MODELS_REFRESH` (read MARTS; INSERT-only on `HFC_DATA.ADMIN.MODEL_REFRESH_LOG`), `SVC_INTAKE`, `SVC_TRANSFORM` (dbt). All three built and proven 8 Dec 2026; the app signs in as `SVC_MODELS_REFRESH` and must never sign in as `SVC_DBT`. Nothing old is disabled or dropped without the clean-up review (Access Model, plan step 6).
 - `scripts/service_login.py create|activate all|<USER>`: keys in `~/.snowflake/keys`, passphrases in Credential Manager (service `HFC-Application`). Setup SQL: `sql/admin/setup_<function>.sql` + `setup_checks.sql` (appended to every run). `activate` proves each login's reads/writes and refusals, saves it to `settings.yaml` `connections.<function>`; SVC_MODELS_REFRESH also becomes the app's sign-in.
 
 ## Target layout for intake (not built yet)
