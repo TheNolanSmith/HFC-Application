@@ -134,9 +134,21 @@ def dbt_profile_settings(c: dict) -> dict:
 class SnowflakeSource:
     name = "Snowflake"
 
+    # Snowflake's master token lives ~4 h. client_session_keep_alive only renews it while
+    # this process is awake, so after the laptop sleeps (or the app idles overnight) the
+    # cached connection is dead but still reports itself open. Two guards:
+    #   1. reconnect proactively once a connection is older than MAX_CONN_AGE;
+    #   2. if a call still fails with an expired-session error, reconnect and retry once.
+    # Key-pair (JWT) sign-in is silent, so a reconnect costs ~1 s and no prompt.
+    MAX_CONN_AGE = timedelta(hours=3)
+    _EXPIRED_ERRNOS = {250001, 250002, 390111, 390112, 390114}   # failed connect / session gone / token expired
+    _EXPIRED_TEXT = ("master token", "session token", "re-authentication", "session no longer exists",
+                     "authentication token has expired", "connection is closed")
+
     def __init__(self, cfg: dict):
         self.cfg = cfg
         self._conn = None
+        self._conn_at: datetime | None = None
 
     def _connect_kwargs(self) -> dict:
         c = self.cfg
@@ -179,15 +191,51 @@ class SnowflakeSource:
 
     @property
     def conn(self):
-        if self._conn is None or self._conn.is_closed():
+        stale = self._conn_at is not None and datetime.now() - self._conn_at > self.MAX_CONN_AGE
+        if self._conn is None or stale or self._conn.is_closed():
             import snowflake.connector
 
+            self._drop_conn()
             self._conn = snowflake.connector.connect(**self._connect_kwargs())
+            self._conn_at = datetime.now()
         return self._conn
 
+    def _drop_conn(self) -> None:
+        if self._conn is not None:
+            try:
+                self._conn.close()
+            except Exception:  # already dead server-side - nothing to close
+                pass
+        self._conn = None
+        self._conn_at = None
+
+    @classmethod
+    def _is_expired(cls, e: Exception) -> bool:
+        if getattr(e, "errno", None) in cls._EXPIRED_ERRNOS or getattr(e, "sqlstate", None) in ("08001", "08003"):
+            return True
+        msg = str(e).lower()
+        return any(t in msg for t in cls._EXPIRED_TEXT)
+
+    def _run(self, fn):
+        """Run fn(cursor); on an expired-session error, reconnect and try exactly once more.
+        Safe to retry: an auth failure means Snowflake never ran the statement."""
+        for attempt in (1, 2):
+            try:
+                cur = self.conn.cursor()
+                try:
+                    return fn(cur)
+                finally:
+                    try:
+                        cur.close()
+                    except Exception:
+                        pass
+            except Exception as e:
+                if attempt == 2 or not self._is_expired(e):
+                    raise
+                self._drop_conn()
+
     def query(self, sql: str, params: dict | None = None) -> pd.DataFrame:
-        cur = self.conn.cursor()
-        try:
+        def fn(cur):
             if params:
                 cur.execute(sql, params)
             else:
@@ -197,22 +245,13 @@ class SnowflakeSource:
             except Exception:  # non-arrow result (e.g. SHOW) or empty
                 cols = [d[0] for d in (cur.description or [])]
                 return pd.DataFrame(cur.fetchall(), columns=cols)
-        finally:
-            cur.close()
+        return self._run(fn)
 
     def execute(self, sql: str, params=None) -> None:
-        cur = self.conn.cursor()
-        try:
-            cur.execute(sql, params)
-        finally:
-            cur.close()
+        self._run(lambda cur: cur.execute(sql, params))
 
     def executemany(self, sql: str, rows: list) -> None:
-        cur = self.conn.cursor()
-        try:
-            cur.executemany(sql, rows)
-        finally:
-            cur.close()
+        self._run(lambda cur: cur.executemany(sql, rows))
 
     def whoami(self) -> dict:
         df = self.query("SELECT CURRENT_USER() AS U, CURRENT_ROLE() AS R, CURRENT_WAREHOUSE() AS W")
@@ -242,9 +281,7 @@ class SnowflakeSource:
         return self.query(sql.replace("%(l3_codes)s", sql_in(codes)))
 
     def close(self):
-        if self._conn is not None:
-            self._conn.close()
-            self._conn = None
+        self._drop_conn()
 
 
 # --------------------------------------------------------------------------- Demo
