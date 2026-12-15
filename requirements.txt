@@ -6,3 +6,4 @@ snowflake-connector-python[pandas]>=3.12
 xlwings>=0.31
 pytest>=8.0
 keyring>=24.0
+duckdb==1.5.4                 # intake Excel reader; same version as hfc_dbt, so its cached excel extension is reused

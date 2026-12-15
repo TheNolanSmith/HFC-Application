@@ -43,6 +43,23 @@ paths:
   # Local backups taken before every write (kept off SharePoint on purpose).
   backups_dir: "~/HFC-Application/backups"
   keep_backups: 5               # per model
+  # SharePoint libraries synced to this PC. Intake reads its Excel sources (config/intake_sources.yaml) from here.
+  sharepoint_root: "~/DHR Global"
+  # Parquet the old hfc_dbt pipeline writes; intake compares with it (read only). Blank = the shared
+  # 'Data Governance/The Good Stuff/Snowflake/Parquet Data Files' folder under sharepoint_root.
+  old_parquet_dir: ""
+
+intake:
+  # Excel -> parquet -> Snowflake as SVC_INTAKE (connections.intake). Shadow mode while the old
+  # hfc_dbt pipeline still loads LANDING: load target_schema, compare it with compare_schema.
+  database: HFC_DATA
+  target_schema: LANDING_APP
+  compare_schema: LANDING
+  # Cutover switch. Intake refuses to write LANDING unless this is true (and target_schema: LANDING).
+  allow_landing_writes: false
+  log_schema: INTAKE            # LOAD_RUN / LOAD_TABLE / LOAD_ERROR / LOAD_PARITY
+  stage: STG_INTAKE
+  keep_runs: 5                  # local run folders (parquet + run.json) under data/intake/runs
 
 logging:
   # Team-wide refresh log. Created automatically if your role can CREATE TABLE

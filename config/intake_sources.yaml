@@ -1,0 +1,64 @@
+# What the intake loader reads (Excel -> parquet -> Snowflake).
+# Same sources, sheets and SQL as the hfc_dbt 01_* scripts (05 bank accounts / 06 onboarding
+# deliberately left out: to be rebuilt from scratch later); the SQL lives in
+# sql/intake/extract/<TABLE>.sql. In git: change it here, not in settings.yaml.
+#
+#   files      glob, relative to paths.sharepoint_root (default ~/DHR Global). Excel lock files (~$*) are skipped.
+#   tables     loaded from every file, in one transaction per file (a file's tables load together or not at all)
+#   required   true = no files found is an error (a single-file source that went missing)
+#
+# A table is only pushed when every file in its source succeeded, unless the run allows partial
+# loads (one bad file would otherwise drop that company's rows from LANDING and, through the
+# snapshots, from the marts).
+#
+# Adding a source: write sql/intake/extract/<TABLE>.sql (DDL, "-- @insert", INSERT ... SELECT),
+# add it below, and make sure HFC_DATA.LANDING.<TABLE> exists (the shadow table is created LIKE it).
+
+sources:
+  cleaning_files:
+    label: L4 cleaning files (Ref Key, TB, Adj. TB)
+    files: Global CF - Documents/General/Cleaning Files/*.xlsm
+    tables: [REF_KEY, TRIAL_BALANCE, ADJUSTMENTS]
+    required: true
+
+  hcre_cleaning_files:
+    label: HCRE cleaning files (TB, Adj. TB)
+    files: Global CF - Documents/General/Cleaning File (HCRE)/*.xlsx
+    tables: [HCRE_TRIAL_BALANCE, HCRE_ADJUSTMENTS]
+    required: true
+
+  hcre_ref_key:
+    label: HCRE Master Ref Key (Ref Key, Prop Key)
+    files: Global CF - Documents/General/Cleaning File (HCRE)/HCRE Master Ref Key/HCRE Master Ref Key.xlsx
+    tables: [HCRE_REF_KEY, HCRE_PROP_KEY]
+    required: true
+
+  entities:
+    label: Entities Key (legal entity, company, industry, sector)
+    files: Global CF - Documents/Data Governance/The Good Stuff/Database Structures to Maintain/Entities Key.xlsx
+    tables: [LEGAL_ENTITY, COMPANY, INDUSTRY, SECTOR]
+    required: true
+
+  fiscal_year_end:
+    label: Fiscal Year End Key
+    files: Global CF - Documents/Data Governance/The Good Stuff/Database Structures to Maintain/Fiscal Year End Key.xlsx
+    tables: [FISCAL_YEAR_END]
+    required: true
+
+  ownership_structure:
+    label: Ownership Structure
+    files: Global CF - Documents/Data Governance/The Good Stuff/Database Structures to Maintain/Ownership Structure.xlsx
+    tables: [OWNERSHIP_STRUCTURE]
+    required: true
+
+  closing_tracker:
+    label: Closing Tracker
+    files: Global CF - Documents/General/Closing Tracker.xlsx
+    tables: [CLOSING_DATA]
+    required: true
+
+  account_mapping:
+    label: HFC Account Mapping Key
+    files: Global CF - Documents/General/HFC Account Mapping Key.xlsx
+    tables: [FULL_ACCOUNT_MAPPING_KEY]
+    required: true
