@@ -1,17 +1,17 @@
-"""Run the intake load: Excel -> parquet, compared with the old hfc_dbt parquet; optionally pushed to Snowflake.
+"""Run the intake load: Excel -> parquet -> HFC_DATA.LANDING (replaces hfc_dbt 01_* + 02).
 
-Default (proving phase): extract to the app's own run folder and compare every table with the parquet
-hfc_dbt writes to the shared 'Parquet Data Files' folder. No Snowflake at all.
---push loads intake.target_schema (shadow LANDING_APP by default; needs sql/admin/setup_intake_landing_app.sql)
-and compares it with LANDING in Snowflake instead.
+Live (settings intake.target_schema: LANDING + allow_landing_writes: true): extract, push to LANDING as
+SVC_INTAKE in one transaction, then compare LANDING after the push with LANDING just before it (Time
+Travel), so a run that changes nothing reports every table MATCH. Then run dbt build.
+Not live: parquet only, compared with the parquet the old hfc_dbt 01_* scripts wrote.
 
 From the app: Data intake page. From PowerShell (repo root, venv active):
-    python -m intake.load                       # all sources -> parquet, compare with hfc_dbt parquet
+    python -m intake.load                       # all sources; pushes when live
     python -m intake.load --list                # sources and how many files each finds
     python -m intake.load cleaning_files entities
-    python -m intake.load --push                # also load Snowflake (shadow) and compare there
+    python -m intake.load --no-push             # parquet only, compared with hfc_dbt's parquet
     python -m intake.load --allow-partial       # load a source even if some of its files failed
-Exit code 0 = everything requested extracted/loaded (and matched, when compared), 1 = anything else.
+Exit code 0 = everything requested loaded (and matched, when compared), 1 = anything else.
 """
 from __future__ import annotations
 
@@ -28,10 +28,10 @@ from core.config import load_settings          # intake/__init__ put app/ on sys
 from core.sources import SnowflakeSource
 
 from .extract import ExtractResult, extract
-from .parity import compare
+from .parity import compare, snowflake_now
 from .parity_local import compare_parquet
 from .push import PushRefused, check_login, check_target, push
-from .runlog import write_local, write_remote
+from .runlog import resend_pending, write_local, write_remote
 from .settings import intake_settings, load_sources, sharepoint_root
 
 Log = Callable[[str], None]
@@ -69,11 +69,21 @@ def intake_connection(settings: dict) -> tuple[SnowflakeSource, dict]:
     return SnowflakeSource(cfg), cfg
 
 
-def run_intake(settings: dict, sources: list[str] | None = None, *, do_push: bool = False, do_compare: bool = True,
+def live_mode(settings: dict) -> bool:
+    """True once cut over: intake loads LANDING itself (hfc_dbt 01 + 02 retired)."""
+    i = intake_settings(settings)
+    return i["target_schema"] == i["compare_schema"] and bool(i["allow_landing_writes"])
+
+
+def run_intake(settings: dict, sources: list[str] | None = None, *, do_push: bool | None = None, do_compare: bool = True,
                allow_partial: bool = False, log: Log = print, src: SnowflakeSource | None = None) -> IntakeRun:
+    """do_push=None: push when live (cut over), parquet-only otherwise."""
     t0 = time.time()
     started = datetime.now(timezone.utc)
     isettings = intake_settings(settings)
+    if do_push is None:
+        do_push = live_mode(settings)
+    in_place = do_push and isettings["target_schema"] == isettings["compare_schema"]
     own_src = False
     if do_push:
         check_target(isettings)                     # refuse LANDING before reading a single file
@@ -90,8 +100,11 @@ def run_intake(settings: dict, sources: list[str] | None = None, *, do_push: boo
         srcs = ex.sources
         failed = [s for s in srcs if s.status == "failed"]
         run = IntakeRun(ex, "FAILED", target="(parquet only)")
+        before = None
         if do_push and ex.parquet:
             run.target = check_target(isettings)
+            if in_place and do_compare:
+                before = snowflake_now(src)          # Time Travel point: the target just before this push
             try:
                 run.loaded = push(src, ex, settings, log=log)
             except Exception as e:  # noqa: BLE001
@@ -99,7 +112,10 @@ def run_intake(settings: dict, sources: list[str] | None = None, *, do_push: boo
                 log(run.message)
         done = run.loaded if do_push else ex.rows
         if do_compare and done:
-            if do_push and isettings["target_schema"] != isettings["compare_schema"]:
+            if do_push and in_place and before:
+                log(f"Comparing {run.target} after the push with itself before it ({before})…")
+                run.parity = compare(src, list(done), settings, log=log, old_at=before)
+            elif do_push and not in_place:
                 log(f"Comparing with {isettings['database']}.{isettings['compare_schema']}…")
                 run.parity = compare(src, list(done), settings, log=log)
             elif not do_push:
@@ -126,11 +142,16 @@ def run_intake(settings: dict, sources: list[str] | None = None, *, do_push: boo
             "TABLES_PUSHED": len(done), "ROWS_PUSHED": sum(done.values()),
             "PARITY": run.parity_summary, "SECONDS": run.seconds, "MESSAGE": run.message[:2000],
         }
+        if do_push and src is not None:
+            resend_pending(src, settings, log=log)          # earlier runs whose Snowflake log write failed
         write_local(ex.out_dir, {"run": run_row, "tables": table_rows, "errors": ex.errors(), "parity": run.parity})
         if do_push and src is not None:
             run.log_error = write_remote(src, settings, run_row, table_rows, ex.errors(), run.parity)
             if run.log_error:
                 log(f"Logged on this PC only — Snowflake log write failed: {run.log_error}")
+            else:
+                write_local(ex.out_dir, {"run": run_row, "tables": table_rows, "errors": ex.errors(),
+                                         "parity": run.parity, "remote_logged": True})
     finally:
         if own_src:
             src.close()
@@ -150,7 +171,10 @@ def main(argv: list[str] | None = None) -> int:
     p = argparse.ArgumentParser(prog="python -m intake.load", description=__doc__.split("\n")[0])
     p.add_argument("sources", nargs="*", help="source names from config/intake_sources.yaml (default: all)")
     p.add_argument("--list", action="store_true", help="list sources and file counts, then stop")
-    p.add_argument("--push", action="store_true", help="also load Snowflake (intake.target_schema) and compare there")
+    g = p.add_mutually_exclusive_group()
+    g.add_argument("--push", dest="push", action="store_true", default=None,
+                   help="load Snowflake (intake.target_schema); the default once cut over to LANDING")
+    g.add_argument("--no-push", dest="push", action="store_false", help="parquet only, even when cut over")
     p.add_argument("--no-compare", action="store_true", help="skip the comparison with the old pipeline")
     p.add_argument("--allow-partial", action="store_true", help="load a source even if some of its files failed")
     a = p.parse_args(argv)

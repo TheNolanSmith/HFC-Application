@@ -43,10 +43,8 @@ def write_remote(src, settings: dict, run: dict, tables: list[dict], errors: lis
     try:
         cur = src.conn.cursor()
         try:
-            for stmt in LOG_TABLES_SQL.read_text(encoding="utf-8").replace("{schema}", schema).split(";"):
-                body = "\n".join(l for l in stmt.splitlines() if not l.strip().startswith("--")).strip()
-                if body:
-                    cur.execute(body)
+            for body in ddl_statements(schema):
+                cur.execute(body)
             rid = run["RUN_ID"]
             _insert(cur, f"{schema}.LOAD_RUN", [run])
             _insert(cur, f"{schema}.LOAD_TABLE", [{"RUN_ID": rid, **t} for t in tables])
@@ -58,7 +56,41 @@ def write_remote(src, settings: dict, run: dict, tables: list[dict], errors: lis
             cur.close()
         return None
     except Exception as e:  # noqa: BLE001
-        return str(e).splitlines()[0][:300]
+        return " ".join(str(e).split())[:500]
+
+
+def ddl_statements(schema: str) -> list[str]:
+    """The log DDL as single statements. Comment lines go first: a ';' inside a comment must not split."""
+    text = LOG_TABLES_SQL.read_text(encoding="utf-8").replace("{schema}", schema)
+    text = "\n".join(l for l in text.splitlines() if not l.strip().startswith("--"))
+    return [b.strip() for b in text.split(";") if b.strip()]
+
+
+def resend_pending(src, settings: dict, log=print, runs_dir: Path = RUNS_DIR) -> int:
+    """Write earlier Snowflake runs whose log write failed (logged on this PC only). Returns how many."""
+    n = 0
+    if not runs_dir.exists():
+        return 0
+    for d in sorted(p for p in runs_dir.iterdir() if p.is_dir()):
+        path = d / "run.json"
+        try:
+            data = json.loads(path.read_text(encoding="utf-8"))
+        except Exception:
+            continue
+        s = data.get("summary") or {}
+        run = s.get("run") or {}
+        if not run or s.get("remote_logged") or str(run.get("TARGET", "")).startswith("("):
+            continue                                    # parquet-only runs never go to Snowflake
+        err = write_remote(src, settings, run, s.get("tables") or [], s.get("errors") or [], s.get("parity") or [])
+        if err:
+            log(f"Earlier run {run.get('RUN_ID')} still not logged in Snowflake: {err}")
+            return n
+        s["remote_logged"] = True
+        data["summary"] = s
+        path.write_text(json.dumps(data, indent=2, default=str), encoding="utf-8")
+        log(f"Logged earlier run {run.get('RUN_ID')} to Snowflake")
+        n += 1
+    return n
 
 
 def write_local(out_dir: Path, summary: dict) -> None:

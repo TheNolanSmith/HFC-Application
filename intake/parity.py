@@ -29,9 +29,13 @@ def _q(c: str) -> str:
     return '"' + c.replace('"', '""') + '"'
 
 
-def compare_table(src, isettings: dict, table: str) -> dict:
+def compare_table(src, isettings: dict, table: str, old_at: str | None = None) -> dict:
+    """App's table vs the old copy. old_at (a TIMESTAMP_TZ string) compares the target with ITSELF as it was
+    at that moment (Time Travel): used when intake loads LANDING directly, to prove the push changed nothing."""
     db, new_s, old_s = isettings["database"], isettings["target_schema"], isettings["compare_schema"]
     new, old = f"{db}.{new_s}.{table}", f"{db}.{old_s}.{table}"
+    if old_at:
+        old = f"{old} AT(TIMESTAMP => '{old_at}'::TIMESTAMP_TZ)"
     out = {"TABLE_NAME": table, "COMPARED_WITH": old, "STATUS": "", "APP_ROWS": None, "OLD_ROWS": None, "ONLY_IN_APP": None,
            "ONLY_IN_OLD": None, "L3_DIFFS": "", "OLD_LOADED_AT": None, "NOTE": ""}
     old_cols = _columns(src, db, old_s, table)
@@ -70,12 +74,17 @@ def compare_table(src, isettings: dict, table: str) -> dict:
     return out
 
 
-def compare(src, tables: list[str], settings: dict, log: Log = print) -> list[dict]:
+def snowflake_now(src) -> str:
+    """Server time, for a Time Travel comparison of the target before vs after the push."""
+    return str(src.query("SELECT TO_VARCHAR(CURRENT_TIMESTAMP(), 'YYYY-MM-DD HH24:MI:SS.FF9 TZHTZM') AS T").iloc[0, 0])
+
+
+def compare(src, tables: list[str], settings: dict, log: Log = print, old_at: str | None = None) -> list[dict]:
     isettings = intake_settings(settings)
     results = []
     for t in tables:
         try:
-            r = compare_table(src, isettings, t)
+            r = compare_table(src, isettings, t, old_at)
         except Exception as e:  # noqa: BLE001 - one table's check never stops the others
             r = {"TABLE_NAME": t, "STATUS": "ERROR", "NOTE": str(e).splitlines()[0][:300]}
         results.append(r)

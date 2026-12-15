@@ -228,3 +228,41 @@ def test_compare_parquet(tmp_path):
     assert r["STATUS"] == "DIFFERENT" and r["ONLY_IN_APP"] == r["ONLY_IN_OLD"] == 1 and r["L3_DIFFS"] == "DOBW (1/1)"
     r = compare_parquet({"NOPE": new_dir / "TB.parquet"}, s, log=lambda m: None)[0]
     assert r["STATUS"] == "NO_OLD_FILE"
+
+
+# --------------------------------------------------------------------------- live mode (LANDING)
+def test_live_mode_switch():
+    from intake.load import live_mode
+
+    assert not live_mode({})
+    assert not live_mode({"intake": {"target_schema": "LANDING"}})            # no cutover switch
+    assert live_mode({"intake": {"target_schema": "LANDING", "allow_landing_writes": True}})
+
+
+def test_compare_in_place_uses_time_travel():
+    import pandas as pd
+
+    from intake.parity import compare_table
+
+    seen = []
+
+    class Q:
+        def query(self, sql, params=None):
+            seen.append(" ".join(sql.split()))
+            if "INFORMATION_SCHEMA" in sql:
+                return pd.DataFrame({"COLUMN_NAME": ["L3", "AMT", "RUN_ID"]})
+            return pd.DataFrame({"N": [5], "H": [123], "LOADED": [None]})
+
+    i = intake_settings({"intake": {"target_schema": "LANDING", "allow_landing_writes": True}})
+    r = compare_table(Q(), i, "TRIAL_BALANCE", old_at="2026-12-15 14:40:00.000000000 -0600")
+    assert r["STATUS"] == "MATCH" and r["APP_ROWS"] == r["OLD_ROWS"] == 5
+    old_q = [q for q in seen if "LOADED" in q][0]
+    assert "HFC_DATA.LANDING.TRIAL_BALANCE AT(TIMESTAMP => '2026-12-15 14:40:00.000000000 -0600'::TIMESTAMP_TZ)" in old_q
+    assert '"RUN_ID"' not in old_q                                             # audit columns excluded
+
+
+def test_log_ddl_splits_cleanly():
+    from intake.runlog import ddl_statements
+
+    stmts = ddl_statements("HFC_DATA.INTAKE")
+    assert len(stmts) == 4 and all(s.startswith("CREATE TABLE IF NOT EXISTS HFC_DATA.INTAKE.LOAD_") for s in stmts)
