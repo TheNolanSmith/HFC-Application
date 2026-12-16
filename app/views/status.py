@@ -1,7 +1,8 @@
 import pandas as pd
 import streamlit as st
 
-from core import config, status, ui
+import ui
+from core import config, status
 from core.discovery import template_for
 from core.sources import SqlNotConfigured
 

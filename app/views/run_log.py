@@ -1,7 +1,7 @@
 import pandas as pd
 import streamlit as st
 
-from core import ui
+import ui
 
 ui.header("Run log", "Every refresh — who, when, what period, how many rows.")
 

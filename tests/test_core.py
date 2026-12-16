@@ -47,7 +47,7 @@ def test_col_range_and_rows():
 
 def test_placeholder_sql_is_rejected(tmp_path, monkeypatch):
     import core.sources as src
-    monkeypatch.setattr(src, "SQL_DIR", tmp_path)
+    monkeypatch.setattr(src, "REFRESH_SQL_DIR", tmp_path)
     (tmp_path / "freshness.sql").write_text("SELECT * FROM <<YOUR_TABLE>>")
     with pytest.raises(SqlNotConfigured):
         src.read_sql("freshness")
@@ -184,7 +184,7 @@ def test_hash_based_status(tmp_path):
 
 def test_comment_only_sql_is_off(tmp_path, monkeypatch):
     import core.sources as src
-    monkeypatch.setattr(src, "SQL_DIR", tmp_path)
+    monkeypatch.setattr(src, "REFRESH_SQL_DIR", tmp_path)
     (tmp_path / "L3_legend.sql").write_text("-- off\n-- nothing here\n")
     assert src.read_sql("L3_legend") is None
 

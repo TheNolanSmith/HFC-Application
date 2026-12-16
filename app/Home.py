@@ -2,11 +2,12 @@
 import sys
 from pathlib import Path
 
-sys.path.insert(0, str(Path(__file__).resolve().parent))
+_APP = Path(__file__).resolve().parent
+sys.path[:0] = [str(_APP), str(_APP.parent)]   # app/ for ui + views, repo root for core + intake
 
 import streamlit as st  # noqa: E402
 
-from core import ui  # noqa: E402
+import ui  # noqa: E402
 
 st.set_page_config(page_title="HFC Model Refresh", page_icon="🔄", layout="wide")
 

@@ -1,19 +1,16 @@
 """Data intake: Excel -> parquet -> HFC_DATA.LANDING (live), checked against LANDING before the push."""
-import sys
 from datetime import datetime
 from pathlib import Path
 
 import pandas as pd
 import streamlit as st
 
-sys.path.insert(0, str(Path(__file__).resolve().parents[2]))   # repo root, for the intake package
-
-from core import ui  # noqa: E402
-from intake.load import intake_connection, live_mode, run_intake  # noqa: E402
-from intake.push import PushRefused, check_target  # noqa: E402
-from intake.runlog import read_local, read_remote  # noqa: E402
-from intake.parity_local import old_parquet_dir  # noqa: E402
-from intake.settings import intake_settings, load_sources, sharepoint_root  # noqa: E402
+import ui
+from intake.load import intake_connection, live_mode, run_intake
+from intake.push import PushRefused, check_target
+from intake.runlog import read_local, read_remote
+from intake.parity_local import old_parquet_dir
+from intake.settings import intake_settings, load_sources, sharepoint_root
 
 ui.header("Data intake", "Excel → parquet, checked against the hfc_dbt pipeline. Replaces hfc_dbt steps ① and ② once proven.")
 s = ui.settings()

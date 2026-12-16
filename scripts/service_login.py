@@ -3,7 +3,7 @@
     .venv\\Scripts\\python scripts\\service_login.py create all
         Makes a key pair per login (SVC_MODELS_REFRESH, SVC_INTAKE,
         SVC_TRANSFORM) in ~/.snowflake/keys, keeps each passphrase in Windows
-        Credential Manager, and writes data\\setup_ALL_READY.sql: the three
+        Credential Manager, and writes data\\service_login\\setup_ALL_READY.sql: the three
         sql\\admin templates with the public keys filled in, plus the read-only
         checks (setup_checks.sql). Copied to the clipboard: paste into
         Snowsight, Run All as ACCOUNTADMIN, download the last result as CSV.
@@ -32,7 +32,7 @@ from pathlib import Path
 
 import yaml
 
-sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "app"))
+sys.path.insert(0, str(Path(__file__).resolve().parents[1]))   # repo root -> core
 
 from core import config  # noqa: E402
 from core.sources import KEYRING_SERVICE, SnowflakeSource, dbt_profile_settings  # noqa: E402
@@ -167,7 +167,7 @@ def create(users: list[str], force: bool) -> int:
     sql = "\n\n".join(p.rstrip() for p in parts) + "\n"
 
     name = "ALL" if len(users) > 1 else users[0]
-    out = config.DATA_DIR / f"setup_{name}_READY.sql"
+    out = config.DATA_DIR / "service_login" / f"setup_{name}_READY.sql"
     out.parent.mkdir(parents=True, exist_ok=True)
     out.write_text(sql, encoding="utf-8")
     say(f"Setup SQL ready ({', '.join(users)}): {out}")
@@ -176,7 +176,7 @@ def create(users: list[str], force: bool) -> int:
         say("Copied to the clipboard. Snowsight > new worksheet > paste > Run All (as ACCOUNTADMIN).")
     except Exception:
         say("Open that file, paste it into Snowsight, Run All (as ACCOUNTADMIN).")
-    say("Download the last result as CSV to data\\setup_check.csv.")
+    say("Download the last result as CSV to data\\service_login\\setup_check.csv.")
     say(f"Then run:  .venv\\Scripts\\python scripts\\service_login.py activate {'all' if len(users) > 1 else users[0]}")
     return 0
 
@@ -326,7 +326,8 @@ def activate(users: list[str], check_only: bool) -> int:
     raw = yaml.safe_load(sf.read_text(encoding="utf-8")) if sf.exists() else {}
     raw = raw or {}
     if sf.exists():
-        backup = config.DATA_DIR / f"settings.backup-{datetime.now():%Y%m%d-%H%M%S}.yaml"
+        backup = config.DATA_DIR / "settings_backups" / f"settings.backup-{datetime.now():%Y%m%d-%H%M%S}.yaml"
+        backup.parent.mkdir(parents=True, exist_ok=True)
         shutil.copy2(sf, backup)
         say(f"Old settings backed up: {backup}")
     for user in passed:

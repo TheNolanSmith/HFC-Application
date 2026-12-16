@@ -22,7 +22,7 @@ import sys
 from datetime import datetime
 from pathlib import Path
 
-sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "app"))
+sys.path.insert(0, str(Path(__file__).resolve().parents[1]))   # repo root -> core
 
 from core import config, registry  # noqa: E402
 from core.discovery import industry_by_letter, plan_l2, plan_l3, template_for  # noqa: E402

@@ -1,7 +1,8 @@
 import pandas as pd
 import streamlit as st
 
-from core import config, ui
+import ui
+from core import config
 from core.discovery import industry_by_letter, letter_folders, plan_l2, plan_l3, template_for, vertical_folder, vertical_name
 from core.sources import SqlNotConfigured
 

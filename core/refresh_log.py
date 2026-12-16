@@ -16,7 +16,7 @@ from pathlib import Path
 
 import pandas as pd
 
-from .config import APP_VERSION, DATA_DIR, SQL_DIR
+from .config import APP_VERSION, DATA_DIR, REFRESH_SQL_DIR
 
 LOCAL_DB = DATA_DIR / "refresh_log.db"
 
@@ -150,7 +150,7 @@ class RefreshLog:
             return
         except Exception:
             pass
-        ddl = (SQL_DIR / "refresh_log_table.sql").read_text(encoding="utf-8")
+        ddl = (REFRESH_SQL_DIR / "refresh_log_table.sql").read_text(encoding="utf-8")
         ddl = "\n".join(l for l in ddl.splitlines() if not l.strip().startswith("--")).format(table=self.table)
         self.source.execute(ddl)
         self.source.execute(f"ALTER TABLE {self.table} ADD COLUMN IF NOT EXISTS DATA_HASH VARCHAR")

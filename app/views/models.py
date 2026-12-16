@@ -1,7 +1,8 @@
 import pandas as pd
 import streamlit as st
 
-from core import config, registry, ui
+import ui
+from core import config, registry
 from core.discovery import DEFAULT_L3_PATTERN, discover_l3
 
 ui.header("Models", "The workbooks the app manages. Edit in place, then Save.")

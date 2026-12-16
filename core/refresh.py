@@ -120,11 +120,11 @@ def refresh_models(
                     log(f"Pulling {m.level} {section.upper()} for {len(codes)} code(s)")
                     df = source.export(m.level, section, codes)
                     if df is None:
-                        log(f"No sql/{m.level}_{section}.sql - skipping {section}")
+                        log(f"No sql/refresh/{m.level}_{section}.sql - skipping {section}")
                         continue
                     frames[section] = (lay, df)
                 if "tb" not in frames:
-                    raise RuntimeError(f"No TB export for {m.level} - check sql/{m.level}_tb.sql")
+                    raise RuntimeError(f"No TB export for {m.level} - check sql/refresh/{m.level}_tb.sql")
                 if frames["tb"][1].empty:
                     raise RuntimeError("TB export returned 0 rows - refusing to wipe the model's TB.")
                 if "legend" in frames and frames["legend"][1].empty:

@@ -10,9 +10,10 @@ import yaml
 
 APP_VERSION = "0.1.0"
 
-REPO_ROOT = Path(__file__).resolve().parents[2]
+REPO_ROOT = Path(__file__).resolve().parents[1]
 CONFIG_DIR = REPO_ROOT / "config"
 SQL_DIR = REPO_ROOT / "sql"
+REFRESH_SQL_DIR = SQL_DIR / "refresh"  # model-refresh exports + run-log DDL
 DATA_DIR = REPO_ROOT / "data"          # local log db, demo workbooks (git-ignored)
 EXAMPLE_SETTINGS = CONFIG_DIR / "settings.example.yaml"
 SETTINGS_FILE = Path(os.environ.get("HFC_APP_SETTINGS", CONFIG_DIR / "settings.yaml"))

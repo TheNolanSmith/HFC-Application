@@ -11,7 +11,7 @@ The reporting tracker links them: once every L4 under an L3 is in, the L3 (then 
 
 ## Data intake
 
-Replaces the hfc_dbt `01_*` + `02` scripts: reads the L4 cleaning files and the key workbooks (8 sources, 15 tables) into parquet, loads `HFC_DATA.LANDING` as `SVC_INTAKE` in one transaction, then checks LANDING after the load against LANDING just before it. Run **Data intake** in the app, or:
+Replaces the hfc_dbt `01_*` + `02` scripts: reads the L4 cleaning files and the key workbooks (8 sources, 15 tables) into parquet, loads `HFC_DATA.LANDING` as `SVC_INTAKE` in one transaction, then checks LANDING after the load against LANDING just before it. Run **Data intake** in the app, or from the repo folder:
 
 ```powershell
 python -m intake.load --list     # sources and file counts
@@ -50,7 +50,7 @@ If the company only has an old v-numbered model (e.g. `BLIN_TBv6.0 (Adjusted TB)
 ## Go live
 
 1. **Snowflake sign-in** (done on Nolan's PC 8 Dec 2026; only needed on a new PC or after a lost key): run `python scripts\service_login.py create all`, paste the SQL it copies into a Snowsight worksheet and Run All as ACCOUNTADMIN, then `python scripts\service_login.py activate all`. **Settings page**: Set **Models root** to your synced SharePoint folder. Click **Save**, then **Test connection**.
-2. **`sql/` folder**: the export queries (`freshness.sql`, `L3_tb.sql`, `L2_tb.sql`, `L3_legend.sql`, `L2_legend.sql`) are in place. A `<<placeholder>>` left in one stops that step; the Settings page shows which files are ready.
+2. **`sql/refresh/` folder**: the export queries (`freshness.sql`, `L3_tb.sql`, `L2_tb.sql`, `L3_legend.sql`, `L2_legend.sql`) are in place. A `<<placeholder>>` left in one stops that step; the Settings page shows which files are ready.
 3. **Settings → Workbook layouts**: confirm the sheet name, header row, first data column and formula columns for the L3 and L2 TB and Legend sheets. Formula columns are filled down from the first data row to the new last row.
 4. **Models page**: add each L3 and L2 workbook. Use **Scan** to list the files under models root. For an L2, set `l3_codes` to `prefix:A`, or to a list like `ARCH, JEDT`.
 5. Turn off **Demo mode** and save.
@@ -73,6 +73,20 @@ The app uses xlwings to run a private, hidden copy of Excel, so pivots, slicers,
 - **OLE error 0x800ac472 / "Excel stopped responding"**: the hidden Excel hit a pop-up nobody can see, usually from the template (circular reference warning, repair prompt, links prompt). Open the template yourself, clear the prompt, save. Set `excel.visible: true` in settings to watch a run.
 - **"Excel cannot access the file"**: another Excel (often a leftover from a failed run) or OneDrive sync is holding the model. End stray Excel processes in Task Manager, let sync finish, retry. If a failed first run left `<CODE>_TB (Adjusted TB).xlsx` behind, delete it so the app recreates it from the template.
 - **Code changes**: quit the app and reopen it from the desktop icon; a running app keeps the old code.
+
+## Repo layout
+
+```
+app/        Streamlit UI only: Home.py, ui.py, views/
+core/       Model Refresh engine (settings, Snowflake source, registry, discovery, Excel writer, refresh, run log)
+intake/     Financial Intake Router (headless): extract -> push -> parity -> run log
+scripts/    PowerShell entry points: refresh_model.py, service_login.py
+sql/        refresh/ (export queries), intake/ (extract + log DDL), admin/ (Snowflake setup)
+config/     settings + model registry (settings.yaml, models.csv are local only)
+assets/     desktop icon
+tests/      python -m pytest tests
+data/       local only: logs, intake runs, backups (git-ignored)
+```
 
 ## Updating
 

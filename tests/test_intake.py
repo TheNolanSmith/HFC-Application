@@ -6,8 +6,6 @@ from pathlib import Path
 
 import pytest
 
-sys.path.insert(0, str(Path(__file__).resolve().parents[1]))   # repo root -> intake package
-
 from intake.extract import ExtractResult, duckdb_connection, extract  # noqa: E402
 from intake.push import PushRefused, check_login, check_target, push  # noqa: E402
 from intake.settings import Source, extract_sql, intake_settings, load_sources  # noqa: E402

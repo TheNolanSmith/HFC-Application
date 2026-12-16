@@ -9,10 +9,10 @@ from datetime import datetime
 import pandas as pd
 import streamlit as st
 
-from . import config, demo, registry
-from .refresh import refresh_l2_group, refresh_l3_codes, refresh_models
-from .refresh_log import RefreshLog
-from .sources import DemoSource, SnowflakeSource
+from core import config, demo, registry
+from core.refresh import refresh_l2_group, refresh_l3_codes, refresh_models
+from core.refresh_log import RefreshLog
+from core.sources import DemoSource, SnowflakeSource
 
 GOLD = "#B8955A"
 

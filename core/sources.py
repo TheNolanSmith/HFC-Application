@@ -14,7 +14,7 @@ from datetime import date, datetime, timedelta
 import numpy as np
 import pandas as pd
 
-from .config import SQL_DIR
+from .config import REFRESH_SQL_DIR
 
 PLACEHOLDER = re.compile(r"<<.+?>>")
 KEYRING_SERVICE = "HFC-Application"   # Credential Manager entry: key passphrase per Snowflake user
@@ -52,7 +52,7 @@ def sql_in(values) -> str:
 
 
 def read_sql(name: str) -> str | None:
-    path = SQL_DIR / f"{name}.sql"
+    path = REFRESH_SQL_DIR / f"{name}.sql"
     if not path.exists():
         return None
     text = path.read_text(encoding="utf-8")
@@ -61,7 +61,7 @@ def read_sql(name: str) -> str | None:
         return None  # comment-only file = section switched off
     if PLACEHOLDER.search(body):
         raise SqlNotConfigured(
-            f"sql/{name}.sql still has a <<placeholder>>. Paste your real query into it "
+            f"sql/refresh/{name}.sql still has a <<placeholder>>. Paste your real query into it "
             "(Settings page shows which files are ready)."
         )
     return text

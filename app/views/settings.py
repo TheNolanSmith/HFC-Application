@@ -3,7 +3,8 @@ import copy
 import streamlit as st
 import yaml
 
-from core import config, demo, sources, ui
+import ui
+from core import config, demo, sources
 
 ui.header("Settings", "Snowflake connection, SQL readiness, and where data lands in each workbook.")
 
@@ -92,7 +93,7 @@ if not s.get("demo_mode"):
                 st.error(f"Catalog export failed: {e}")
 
 st.subheader("SQL files")
-st.caption(f"Folder: `{config.SQL_DIR}` — paste your queries in, replacing the <<placeholders>>.")
+st.caption(f"Folder: `{config.REFRESH_SQL_DIR}` — paste your queries in, replacing the <<placeholders>>.")
 icon = {"ready": "✅ ready", "placeholder": "✏️ needs your query", "missing": "➖ not used (file deleted)"}
 st.table({"File": [f"{k}.sql" for k in sources.sql_status()],
           "Status": [icon[v] for v in sources.sql_status().values()]})

@@ -24,7 +24,7 @@ from dataclasses import dataclass, field
 from datetime import datetime, timezone
 from typing import Callable
 
-from core.config import load_settings          # intake/__init__ put app/ on sys.path
+from core.config import load_settings
 from core.sources import SnowflakeSource
 
 from .extract import ExtractResult, extract
