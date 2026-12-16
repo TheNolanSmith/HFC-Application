@@ -4,10 +4,21 @@ Local desktop app that carries monthly portfolio financials from the inbox to cu
 
 | Module | What it does | Status |
 |---|---|---|
-| **Financial Intake Router** (`intake/`) | Watches `hf-financials@`, matches each file to its L4 model and period, files it, updates the Snowflake reporting tracker, runs the L4 model intake, sends a daily digest. Uncertain items go to the Inbox review queue. | Planned — see the Project doc `Financial Intake Router.md` |
-| **Model Refresh** (`app/`) | Writes Snowflake TB exports into the L3 / L2 Excel models. | v0.1 — described below |
+| **Financial Intake Router** (`intake/`) | Watches `hf-financials@`, matches each file to its L4 model and period, files it, updates the Snowflake reporting tracker, runs the L4 model intake, loads LANDING, sends a daily digest. Uncertain items go to the Inbox review queue. | **Data intake (L4 cleaning files → LANDING) live since 15 Dec 2026**, described below. The inbox side is planned. |
+| **Model Refresh** (`app/`) | Writes Snowflake TB exports into the L3 / L2 Excel models. | v0.1, described below |
 
-The reporting tracker links them: once every L4 under an L3 is in, the L3 (then its L2) is ready to refresh. Full flow and roadmap: `Claude outputs/HFC-Application Overview.md`.
+The reporting tracker links them: once every L4 under an L3 is in, the L3 (then its L2) is ready to refresh. Plans, status and roadmap live in the claude.ai Project **HFC Model Refresher** (start with `HFC-Application Overview.md`).
+
+## Data intake
+
+Replaces the hfc_dbt `01_*` + `02` scripts: reads the L4 cleaning files and the key workbooks (8 sources, 15 tables) into parquet, loads `HFC_DATA.LANDING` as `SVC_INTAKE` in one transaction, then checks LANDING after the load against LANDING just before it. Run **Data intake** in the app, or:
+
+```powershell
+python -m intake.load --list     # sources and file counts
+python -m intake.load            # extract + load LANDING + check
+```
+
+Then run `dbt build` (still from hfc_dbt for now). Sources: `config/intake_sources.yaml`; SQL: `sql/intake/extract/`. Rollback: run the hfc_dbt `01_*` + `02` scripts again.
 
 ## Model Refresh
 
@@ -39,16 +50,11 @@ If the company only has an old v-numbered model (e.g. `BLIN_TBv6.0 (Adjusted TB)
 ## Go live
 
 1. **Snowflake sign-in** (done on Nolan's PC 8 Dec 2026; only needed on a new PC or after a lost key): run `python scripts\service_login.py create all`, paste the SQL it copies into a Snowsight worksheet and Run All as ACCOUNTADMIN, then `python scripts\service_login.py activate all`. **Settings page**: Set **Models root** to your synced SharePoint folder. Click **Save**, then **Test connection**.
-2. **`sql/` folder**: paste your real queries over the `<<placeholders>>`:
-   | File | What it returns |
-   |---|---|
-   | `freshness.sql` | One row per L3: `L3_CODE, L3_NAME, LATEST_PERIOD, LAST_LOADED_AT` |
-   | `L3_tb.sql` / `L2_tb.sql` | The TB export, columns in TB-sheet order, filtered `WHERE L3_CODE IN %(l3_codes)s` |
-   | `L3_legend.sql` / `L2_legend.sql` | Legend export. Delete the file if a level has no Legend. |
-   The Settings page shows which files are ready.
+2. **`sql/` folder**: the export queries (`freshness.sql`, `L3_tb.sql`, `L2_tb.sql`, `L3_legend.sql`, `L2_legend.sql`) are in place. A `<<placeholder>>` left in one stops that step; the Settings page shows which files are ready.
 3. **Settings → Workbook layouts**: confirm the sheet name, header row, first data column and formula columns for the L3 and L2 TB and Legend sheets. Formula columns are filled down from the first data row to the new last row.
 4. **Models page**: add each L3 and L2 workbook. Use **Scan** to list the files under models root. For an L2, set `l3_codes` to `prefix:A`, or to a list like `ARCH, JEDT`.
 5. Turn off **Demo mode** and save.
+6. **Data intake**: needs `connections.intake` (SVC_INTAKE, from step 1). Loading LANDING also needs `intake.target_schema: LANDING` and `intake.allow_landing_writes: true` in `config\settings.yaml`; without them a run only writes parquet.
 
 ## How writing works
 

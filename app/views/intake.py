@@ -1,4 +1,4 @@
-"""Data intake: Excel -> parquet, compared with the old hfc_dbt parquet; optional push to Snowflake (shadow LANDING_APP)."""
+"""Data intake: Excel -> parquet -> HFC_DATA.LANDING (live), checked against LANDING before the push."""
 import sys
 from datetime import datetime
 from pathlib import Path

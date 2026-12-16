@@ -3,9 +3,9 @@
 Headless (no Streamlit imports). Reuses app/core (settings, SnowflakeSource), imported as `core`
 the same way the app and tests do.
 
-While the hfc_dbt pipeline is still the system of record, intake loads a shadow schema
-(intake.target_schema, default HFC_DATA.LANDING_APP) and compares it with HFC_DATA.LANDING.
-Writing LANDING itself needs intake.allow_landing_writes: true (cutover).
+Defaults are safe: parquet only, or a shadow schema (intake.target_schema, default HFC_DATA.LANDING_APP).
+Writing HFC_DATA.LANDING needs intake.target_schema: LANDING + intake.allow_landing_writes: true, which is
+how it runs live since 15 Dec 2026 (replacing hfc_dbt 01_* + 02).
 """
 import sys
 from pathlib import Path

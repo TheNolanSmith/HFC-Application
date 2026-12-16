@@ -186,7 +186,7 @@ def extract(settings: dict, source_names: list[str] | None = None, *, allow_part
             if sr.files_failed and not allow_partial:
                 sr.status = "failed"
                 sr.message = (f"{sr.files_failed} of {len(files)} file(s) failed; not loaded "
-                              "(LANDING_APP keeps its last good copy). Fix the file(s) or allow a partial load.")
+                              "(Snowflake keeps its last good copy). Fix the file(s) or allow a partial load.")
             elif empty:
                 sr.status = "failed"
                 sr.message = f"No rows for {', '.join(empty)}; refusing to load an empty table."
